@@ -75,7 +75,12 @@ export const useBuildStore = create<BuildState>((set, get) => ({
     if (!project) return;
     try {
       const agents = await api.agents(project.id);
-      if (get().project?.id === project.id) set({ agents });
+      if (get().project?.id !== project.id) return;
+      // Keep a valid selection: default to Ace (or the first agent).
+      const selected = agents.some((a) => a.id === get().selectedAgentId)
+        ? get().selectedAgentId
+        : (agents.find((a) => a.role === "ace") ?? agents[0])?.id ?? null;
+      set({ agents, selectedAgentId: selected });
     } catch (e) {
       set({ error: String(e) });
     }

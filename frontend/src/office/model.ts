@@ -1,0 +1,236 @@
+/**
+ * Office model: a pure function from the event stream to what the office shows.
+ *
+ * The 3D scene is driven only by events (spec 2.6). `applyEvent` folds one
+ * event into the state; `live` is false while catching up on history, so
+ * transient effects (speech bubbles, celebrations, walk-ins) are skipped and
+ * the scene simply lands in the right place.
+ */
+
+import type { AceternalEvent, AgentRef, AgentStatus, ProcessMode } from "@/types/events";
+import type { PropId } from "./layout";
+
+export type Spot = { kind: "desk" } | { kind: "prop"; prop: PropId } | { kind: "door" };
+export type Mood = "normal" | "celebrate" | "frustrated";
+export type Presence = "entering" | "here" | "leaving";
+
+export interface Bubble {
+  text: string;
+  at: number; // ms timestamp when it appeared
+}
+
+export interface OfficeAgent {
+  ref: AgentRef;
+  seat: number;
+  status: AgentStatus;
+  spot: Spot;
+  presence: Presence;
+  bubble: Bubble | null;
+  mood: Mood;
+  moodAt: number;
+  activity: string | null;
+}
+
+export interface OfficeState {
+  mode: ProcessMode | "build" | null;
+  phase: string | null;
+  agents: Record<string, OfficeAgent>;
+  outcome: "success" | "failed" | "stopped" | null;
+}
+
+export const BUBBLE_MS = 4500;
+export const MOOD_MS = 2600;
+const BUBBLE_CHARS = 90;
+
+export const emptyOffice = (): OfficeState => ({ mode: null, phase: null, agents: {}, outcome: null });
+
+/** Which piece of equipment a tool lives at (Section 9 "Shared props"). */
+export function propForTool(tool: string): PropId | null {
+  const t = tool.toLowerCase();
+  if (t === "run_tests" || t === "bash" || t === "powershell") return "test_runner";
+  if (t === "quality_report") return "scanner";
+  if (["read", "write", "edit", "multiedit", "glob", "grep", "ls", "notebookedit", "read_file", "write_file",
+       "list_files", "get_diff"].includes(t)) return "cabinet";
+  return null;
+}
+
+export function bubbleText(text: string): string {
+  const first = text.trim().split("\n").find((l) => l.trim()) ?? "";
+  const plain = first.replace(/[#*`>]/g, "").trim();
+  return plain.length > BUBBLE_CHARS ? plain.slice(0, BUBBLE_CHARS - 1).trimEnd() + "…" : plain;
+}
+
+function freeSeat(state: OfficeState): number {
+  const taken = new Set(Object.values(state.agents).filter((a) => a.presence !== "leaving").map((a) => a.seat));
+  let i = 0;
+  while (taken.has(i)) i++;
+  return i;
+}
+
+function ensure(state: OfficeState, ref: AgentRef, live: boolean, entering = false): OfficeAgent {
+  const existing = state.agents[ref.id];
+  if (existing && existing.presence !== "leaving") {
+    if (existing.ref.name !== ref.name) existing.ref = ref;
+    return existing;
+  }
+  const agent: OfficeAgent = {
+    ref,
+    seat: freeSeat(state),
+    status: "idle",
+    spot: { kind: "desk" },
+    presence: live && entering ? "entering" : "here",
+    bubble: null,
+    mood: "normal",
+    moodAt: 0,
+    activity: null,
+  };
+  state.agents[ref.id] = agent;
+  return agent;
+}
+
+function say(agent: OfficeAgent, text: string, live: boolean, now: number): void {
+  const t = bubbleText(text);
+  if (live && t) agent.bubble = { text: t, at: now };
+}
+
+function feel(agent: OfficeAgent, mood: Mood, live: boolean, now: number): void {
+  if (live) {
+    agent.mood = mood;
+    agent.moodAt = now;
+  }
+}
+
+/** Fold one event into a (shallow-copied) state. */
+export function applyEvent(prev: OfficeState, e: AceternalEvent, live: boolean, now: number): OfficeState {
+  const state: OfficeState = { ...prev, agents: { ...prev.agents } };
+  // Copy-on-write for the agents this event touches.
+  const touch = (ref: AgentRef, entering = false) => {
+    const before = state.agents[ref.id];
+    if (before) state.agents[ref.id] = { ...before };
+    return ensure(state, ref, live, entering);
+  };
+
+  switch (e.type) {
+    case "run_started":
+      state.mode = e.payload.mode;
+      break;
+    case "phase_changed":
+      state.phase = e.payload.phase;
+      break;
+    case "agent_hired":
+      state.mode ??= "build";
+      touch(e.payload.agent, true);
+      break;
+    case "agent_removed": {
+      const a = state.agents[e.payload.agent.id];
+      if (!a) break;
+      if (live) state.agents[a.ref.id] = { ...a, presence: "leaving", spot: { kind: "door" }, bubble: null };
+      else delete state.agents[a.ref.id];
+      break;
+    }
+    case "agent_status": {
+      const a = touch(e.payload.agent);
+      a.status = e.payload.status;
+      if (e.payload.status !== "tool") a.spot = { kind: "desk" };
+      if (e.payload.status === "blocked") feel(a, "frustrated", live, now);
+      break;
+    }
+    case "tool_call": {
+      const a = touch(e.payload.agent);
+      a.status = "tool";
+      a.activity = `${e.payload.tool} ${e.payload.args_summary}`;
+      const prop = propForTool(e.payload.tool);
+      a.spot = prop ? { kind: "prop", prop } : { kind: "desk" };
+      break;
+    }
+    case "tool_result": {
+      const a = touch(e.payload.agent);
+      a.spot = { kind: "desk" };
+      break;
+    }
+    case "agent_message":
+      say(touch(e.payload.from), e.payload.summary, live, now);
+      break;
+    case "standup":
+      for (const u of e.payload.updates) say(touch(u.agent), u.update, live, now);
+      break;
+    case "approval_request": {
+      const a = touch(e.payload.agent);
+      a.status = "blocked";
+      a.spot = { kind: "prop", prop: "manager" };
+      break;
+    }
+    case "bug_found": {
+      // The Developer who wrote it is frustrated for a moment.
+      const dev = Object.values(state.agents).find((x) => x.ref.role === "developer");
+      if (dev) feel(touch(dev.ref), "frustrated", live, now);
+      break;
+    }
+    case "run_completed":
+      state.outcome = e.payload.outcome;
+      for (const a of Object.values(state.agents)) {
+        const copy = touch(a.ref);
+        copy.spot = { kind: "desk" };
+        feel(copy, e.payload.outcome === "success" ? "celebrate" : "frustrated", live, now);
+      }
+      break;
+    case "session_entry": {
+      state.mode ??= "build";
+      const a = touch(e.payload.agent);
+      const p = e.payload;
+      switch (p.kind) {
+        case "turn_started":
+          a.status = "thinking";
+          a.spot = { kind: "desk" };
+          a.activity = "thinking…";
+          break;
+        case "tool_use": {
+          a.status = "tool";
+          a.activity = `${p.tool} ${p.text}`;
+          const prop = propForTool(p.tool ?? "");
+          a.spot = prop ? { kind: "prop", prop } : { kind: "desk" };
+          break;
+        }
+        case "tool_result":
+          a.status = "thinking";
+          a.spot = { kind: "desk" };
+          break;
+        case "text":
+          say(a, p.text, live, now);
+          a.activity = bubbleText(p.text);
+          break;
+        case "turn_completed":
+          a.status = "done";
+          a.spot = { kind: "desk" };
+          a.activity = null;
+          break;
+        case "error":
+          a.status = "blocked";
+          a.spot = { kind: "desk" };
+          feel(a, "frustrated", live, now);
+          break;
+        default:
+          break;
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  return state;
+}
+
+/** Called by the scene when a leaving agent has walked out of the door. */
+export function removeAgent(prev: OfficeState, id: string): OfficeState {
+  if (!prev.agents[id]) return prev;
+  const agents = { ...prev.agents };
+  delete agents[id];
+  return { ...prev, agents };
+}
+
+/** Called by the scene when a new hire has reached their desk. */
+export function arrived(prev: OfficeState, id: string): OfficeState {
+  const a = prev.agents[id];
+  if (!a || a.presence !== "entering") return prev;
+  return { ...prev, agents: { ...prev.agents, [id]: { ...a, presence: "here" } } };
+}

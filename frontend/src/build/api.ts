@@ -70,4 +70,5 @@ export const api = {
     post<Agent>(`/api/projects/${projectId}/agents`, { name, role }),
   message: (agentId: string, text: string) => post<{ queued: boolean }>(`/api/agents/${agentId}/messages`, { text }),
   stop: (agentId: string) => post<{ stopped: boolean }>(`/api/agents/${agentId}/stop`),
+  fire: (agentId: string) => request<{ removed: boolean }>(`/api/agents/${agentId}`, { method: "DELETE" }),
 };

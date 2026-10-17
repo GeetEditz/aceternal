@@ -34,6 +34,16 @@
   --status-done: #059669;
   --status-idle: #a1a1aa;
 
+  /* 3D office: a white architectural model. Greys only separate surfaces. */
+  --office-floor: #ffffff;
+  --office-wall: #f4f4f5;
+  --office-furniture: #fafafa;
+  --office-detail: #e4e4e7;
+  --office-screen: #d4d4d8;
+  --office-figure: #f4f4f5;
+  --office-glass: #e4e4e7;
+  --office-edge: #d4d4d8;
+
   /* shadcn/ui semantic tokens mapped onto the palette */
   --card: var(--background);
   --card-foreground: var(--foreground);

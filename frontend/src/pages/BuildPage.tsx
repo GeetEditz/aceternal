@@ -1,28 +1,30 @@
 import { useEffect, useMemo, useState } from "react";
-import { FolderOpen, FolderPlus, PanelLeft, Plus, TerminalSquare } from "lucide-react";
-import type { Agent } from "@/build/api";
-import { isWorking, sessionLines } from "@/build/session";
-import { roleColor, statusColor } from "@/agentColors";
+import { FolderOpen, FolderPlus, PanelLeft, PanelRight, Plus } from "lucide-react";
+import { sessionLines } from "@/build/session";
+import { statusColor } from "@/agentColors";
 import { Button } from "@/components/ui/button";
 import { AgentDrawer } from "@/panels/AgentDrawer";
-import { ChatPanel } from "@/panels/ChatPanel";
+import { InputBar } from "@/panels/InputBar";
+import { LiveFeed } from "@/panels/LiveFeed";
+import { TeamStrip } from "@/panels/TeamStrip";
+import { OfficeCanvas } from "@/office/OfficeCanvas";
 import { HireAgentDialog } from "@/panels/HireAgentDialog";
 import { NewProjectDialog, OpenProjectDialog } from "@/panels/ProjectDialogs";
 import { useBuildStore } from "@/store/buildStore";
 import { useRunStore } from "@/store/runStore";
 import { connectRunStream } from "@/ws/client";
 import { cn } from "@/lib/utils";
-import { roleLabel } from "@/build/format";
 
 const isNarrow = () => window.matchMedia("(max-width: 767px)").matches;
 
-/** Build Mode (Section 14): projects, the team, and direct chat with an agent. */
+/** Build Mode (Section 14): the project's 3D office, the team, the Live Feed and the input bar. */
 export function BuildPage() {
   const b = useBuildStore();
   const { streams, watch, addEvent, setConnection } = useRunStore();
   // On phones the sidebar floats over the chat and starts closed.
   const [sidebar, setSidebar] = useState(() => !isNarrow());
   const closeIfNarrow = () => isNarrow() && setSidebar(false);
+  const [feed, setFeed] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   const [dialog, setDialog] = useState<"new" | "open" | "hire" | null>(null);
 
   useEffect(() => {
@@ -43,7 +45,7 @@ export function BuildPage() {
 
   // Agent counters (turns, cost, status) live in the DB: refresh when a turn ends.
   useEffect(() => {
-    if (!last || last.type === "agent_hired" || (last.type === "session_entry" && ["turn_completed", "error"].includes(last.payload.kind))) {
+    if (!last || last.type === "agent_hired" || last.type === "agent_removed" || (last.type === "session_entry" && ["turn_completed", "error"].includes(last.payload.kind))) {
       void b.refreshAgents();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -82,6 +84,11 @@ export function BuildPage() {
             </span>
           )}
           <a href="/dev" className="hover:text-foreground">dev</a>
+          {b.project && (
+            <Button variant="ghost" size="icon" onClick={() => setFeed(!feed)} aria-label="Toggle live feed">
+              <PanelRight />
+            </Button>
+          )}
         </div>
       </header>
 
@@ -130,36 +137,10 @@ export function BuildPage() {
               </div>
             </section>
 
-            {b.project && (
-              <section>
-                <SectionTitle>Team</SectionTitle>
-                <div className="flex flex-col gap-0.5">
-                  {b.agents.map((a) => (
-                    <AgentRow
-                      key={a.id}
-                      agent={a}
-                      working={isWorking(sessionLines(events, a.id))}
-                      active={a.id === b.selectedAgentId}
-                      onClick={() => {
-                        b.selectAgent(a.id);
-                        closeIfNarrow();
-                      }}
-                      onSession={() => {
-                        b.selectAgent(a.id);
-                        b.setDrawerOpen(true);
-                      }}
-                    />
-                  ))}
-                </div>
-                <Button variant="ghost" size="sm" className="mt-1 text-muted-foreground" onClick={() => setDialog("hire")}>
-                  <Plus /> Hire agent
-                </Button>
-              </section>
-            )}
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1">
+        <main className="flex min-w-0 flex-1 flex-col">
           {!b.project ? (
             <EmptyState
               title="Open a project"
@@ -171,16 +152,68 @@ export function BuildPage() {
                 </>
               }
             />
-          ) : !selected ? (
-            <EmptyState
-              title="Spawn your first agent"
-              body="Start with Ace, the lead. Ace is a long-lived Claude Code session working in this project folder."
-              actions={<Button onClick={() => setDialog("hire")}><Plus /> Hire Ace</Button>}
-            />
           ) : (
-            <ChatPanel agent={selected} lines={selectedLines} onOpenSession={() => b.setDrawerOpen(true)} />
+            <>
+              <div className="relative min-h-0 flex-1">
+                {runId && (
+                  <OfficeCanvas
+                    runId={runId}
+                    selectedId={b.selectedAgentId}
+                    onSelect={(id) => {
+                      b.selectAgent(id);
+                      b.setDrawerOpen(true);
+                    }}
+                  />
+                )}
+                {b.agents.length === 0 && (
+                  <div className="pointer-events-none absolute inset-0 flex items-end justify-center pb-10">
+                    <div className="pointer-events-auto rounded-lg border bg-background px-5 py-4 text-center">
+                      <p className="font-medium">An empty studio</p>
+                      <p className="mt-0.5 text-muted-foreground">Hire Ace, the lead, to start working in this project.</p>
+                      <Button className="mt-3" onClick={() => setDialog("hire")}><Plus /> Hire Ace</Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+              <TeamStrip
+                agents={b.agents}
+                events={events}
+                selectedId={b.selectedAgentId}
+                onSelect={b.selectAgent}
+                onSession={(id) => {
+                  b.selectAgent(id);
+                  b.setDrawerOpen(true);
+                }}
+                onHire={() => setDialog("hire")}
+              />
+              {selected && (
+                <InputBar
+                  agents={b.agents}
+                  agent={selected}
+                  lines={selectedLines}
+                  onSelect={b.selectAgent}
+                  onOpenSession={() => b.setDrawerOpen(true)}
+                />
+              )}
+            </>
           )}
         </main>
+
+        {b.project && (
+          <aside
+            className={cn(
+              "shrink-0 overflow-hidden border-l bg-background transition-[width] duration-200 ease-out max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20",
+              feed ? "w-80" : "w-0 border-l-0",
+            )}
+          >
+            <div className="flex h-full w-80 flex-col">
+              <div className="flex h-10 shrink-0 items-center border-b px-4 text-xs font-medium text-muted-foreground">Live Feed</div>
+              <div className="min-h-0 flex-1">
+                <LiveFeed events={events} />
+              </div>
+            </div>
+          </aside>
+        )}
       </div>
 
       <AgentDrawer agent={selected} lines={selectedLines} open={b.drawerOpen} onOpenChange={b.setDrawerOpen} />
@@ -202,41 +235,6 @@ export function BuildPage() {
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return <h3 className="mb-1.5 px-2 text-xs font-medium text-muted-foreground">{children}</h3>;
-}
-
-function AgentRow({
-  agent,
-  working,
-  active,
-  onClick,
-  onSession,
-}: {
-  agent: Agent;
-  working: boolean;
-  active: boolean;
-  onClick: () => void;
-  onSession: () => void;
-}) {
-  const status = working ? "thinking" : agent.status === "error" ? "blocked" : "idle";
-  return (
-    <div className={cn("group flex items-center rounded-md transition-colors hover:bg-surface-subtle", active && "bg-surface-subtle")}>
-      <button onClick={onClick} className="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-1.5 text-left">
-        <span className="h-4 w-1 shrink-0 rounded-full" style={{ backgroundColor: roleColor(agent.role) }} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{agent.name}</span>
-          <span className="block truncate text-xs text-muted-foreground">{roleLabel(agent.role)}</span>
-        </span>
-        <span
-          className={cn("size-1.5 shrink-0 rounded-full", working && "animate-pulse")}
-          style={{ backgroundColor: statusColor(status) }}
-          title={status}
-        />
-      </button>
-      <Button variant="ghost" size="icon-sm" className="mr-1 opacity-0 group-hover:opacity-100" onClick={onSession} aria-label="Session view">
-        <TerminalSquare />
-      </Button>
-    </div>
-  );
 }
 
 function EmptyState({ title, body, actions }: { title: string; body: string; actions: React.ReactNode }) {
