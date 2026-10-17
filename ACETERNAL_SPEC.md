@@ -18,6 +18,10 @@ It is a college project for the subject **Software Engineering and Modelling**, 
 - **Waterfall → "The Tower"**: a 5-floor building, one agent per floor; work documents fall down the building floor by floor.
 - **Agile → "The Open Studio"**: one open-plan room with a sprint board, a stand-up circle and a sprint clock.
 
+**Aceternal has two modes:**
+- **Build Mode (main product, Section 14):** a multi-agent harness. The user opens or creates any project, briefs a lead agent, and a team of Claude Code (or Ollama-powered) agents builds it together: any language, any framework. The team works under a chosen process model (Waterfall / Agile / Free), and the 3D office shows it.
+- **Experiment Mode (Sections 5–10):** sandboxed benchmark runs that measure which process model produces better software.
+
 **Must look and feel original.** Do NOT copy Munder Difflin, MetaGPT, ChatDev or any existing product's UI or art. No pixel-art office floors.
 
 ---
@@ -111,6 +115,25 @@ claude -p "<task prompt for this agent>" \
 - Local models are weaker at tool use and structured output. If `--json-schema` output fails with Ollama, fall back to asking for JSON in the prompt and parsing it, with Pydantic validation and one retry.
 - Record the engine and model in every run's metrics, so the experiment can also compare **Claude vs a local model** as a bonus result.
 - Add a quick health check at startup: for `claude`, confirm the CLI is installed and logged in; for `ollama`, confirm the server responds and the model exists. Show a clear message in the UI if not.
+
+---
+
+## 3B. Works without a Claude subscription (Ollama-only users)
+
+Aceternal must be **fully usable by someone who has no Claude subscription**, using only free local models through Ollama. Both Experiment Mode and Build Mode must work end to end on Ollama alone.
+
+- The **Claude Code CLI is still required** (it is free to install), because it is the agent engine for both engines. With `ANTHROPIC_BASE_URL=http://localhost:11434` and `ANTHROPIC_AUTH_TOKEN=ollama` set on the agent subprocess, it talks to Ollama and needs no Anthropic login. Verify this in the current Claude Code and Ollama docs, and confirm by actually running one agent turn with no Claude login.
+- **Engine detection at startup** (extend `/api/health`):
+  - Claude Code CLI installed? (required; if missing, show install instructions in the UI)
+  - Claude subscription logged in? → Claude engine available
+  - Ollama server reachable at `OLLAMA_URL`, and which models are pulled (`/api/tags`) → Ollama engine available
+- **Default engine:** Claude if logged in, otherwise Ollama. If neither works, the UI shows a friendly setup screen, not an error.
+- **First-run setup screen** in the UI: shows what was detected, lets the user pick the default engine and default Ollama model from the list of pulled models, and shows the commands to install Ollama and pull a recommended coding model.
+- **Per-agent engine and model** (Build Mode hire dialog, and Experiment Mode settings): any agent can use Claude or any pulled Ollama model. Mixed teams are allowed.
+- Show the engine on each agent in the office (a small badge on the desk: "Claude" / "Ollama · <model>").
+- **Weaker local models:** keep prompts shorter for Ollama agents, give them fewer tools, use the JSON-in-prompt fallback for structured output, and allow more retries. Measure tool-call success rate per engine in metrics.
+- **Hardware note in README:** local models need enough RAM/VRAM; recommend a small coding model for 8–16 GB machines and a larger one for stronger GPUs. Do not hard-code model names; read them from Ollama.
+- Never store or print any Anthropic credential; the Ollama env vars are set only on agent subprocesses.
 
 ---
 
@@ -234,26 +257,26 @@ Define in `backend/app/events.py` (Pydantic) and mirror exactly in `frontend/src
 |---|---|---|
 | `run_started` | task, mode | Scene loads (Tower or Studio) |
 | `agent_status` | agent, status: idle / thinking / tool / blocked / done | Desk lamp colour + character animation |
-| `agent_message` | from, to (an agent, `team` or `manager`), summary, full_text | Speech bubble; document carried or dropped to recipient |
+| `agent_message` | from, to, summary, full_text | Speech bubble; document carried or dropped to recipient |
 | `phase_changed` | phase name | Tower: highlight active floor |
 | `sprint_started` / `sprint_ended` | sprint number, backlog items | Studio: stand-up huddle, day/night cycle, sprint clock |
 | `standup` | per-agent one-line update | Speech bubbles in the stand-up circle |
-| `backlog_updated` | items: id, title, status (todo / doing / done), priority | Sticky notes move on sprint board |
+| `backlog_updated` | items with status | Sticky notes move on sprint board |
 | `tool_call` / `tool_result` | agent, tool, args summary, result summary | Character walks to the equipment (test machine / filing cabinet / quality scanner) |
-| `file_changed` | path, agent, commit, additions, deletions | Paper flies to the shared repository shelf |
+| `file_changed` | path, agent, commit, diff stats | Paper flies to the shared repository shelf |
 | `tests_result` | passed, failed, coverage | Scoreboard update |
 | `bug_found` | id, description, test name | A glowing bug creature crawls out of the Developer's monitor |
 | `bug_fixed` | id | Bug pops into confetti |
 | `review_verdict` | approve/reject, reasons | Stamp animation on Reviewer's desk |
-| `approval_request` | agent, action, reason | Agent walks to the Manager's glass door and knocks; approval dialog opens |
-| `metrics_update` | metrics snapshot (all optional): tests_passed, tests_failed, coverage, quality_score, bugs_open, fix_rounds, sprint, llm_calls, elapsed_s | Scoreboard/HUD |
-| `run_completed` | final metrics snapshot (same fields), outcome: success / failed / stopped | Celebration or failure scene, link to results |
+| `approval_request` | action, reason | Agent walks to the Manager's glass door and knocks; approval dialog opens |
+| `metrics_update` | current metrics | Scoreboard/HUD |
+| `run_completed` | final metrics, outcome | Celebration or failure scene, link to results |
 
 ---
 
 ## 9. 3D office design
 
-General style: **low-poly, clean, modern, isometric camera** (orbit controls limited), soft shadows, dark-blue night palette with warm lights. **Each agent has one signature colour** used everywhere (character, lamp, feed messages, charts).
+General style: **white and minimalistic**. The 3D office looks like a **clean white architectural model (maquette)**: white and very light grey surfaces, soft daylight, soft contact shadows / ambient occlusion, isometric camera (orbit controls limited), no clutter. **The only strong colours are the agents' signature colours** (character, lamp, feed messages, charts) and status signals (thinking, tool, blocked, done), plus the bug creatures. Full design system in Section 9A.
 
 **Characters:** simple stylised figures (capsule body + sphere head + role accessory: Analyst clipboard, Architect hard hat, Developer headphones, Tester magnifying glass, Reviewer stamp). Animations: idle, walk, type, think (bubble with dots), celebrate, frustrated.
 
@@ -289,6 +312,31 @@ General style: **low-poly, clean, modern, isometric camera** (orbit controls lim
 - Bottom HUD: tests, coverage, quality score, round/sprint, timer.
 
 **Performance:** must run smoothly on a normal student laptop (target 60 fps; keep geometry simple, instanced where possible, shadows limited).
+
+---
+
+## 9A. Design system — white and minimalistic
+
+**Principles:** lots of whitespace, few elements per screen, no gradients, no heavy shadows, no neon, no dark backgrounds. Colour is used only to carry meaning (which agent, what status).
+
+**Colour tokens** (define once as CSS variables / Tailwind theme, use everywhere, including the 3D materials):
+- Background `#FFFFFF`, surface `#FAFAFA`, subtle surface `#F4F4F5`
+- Border `#E4E4E7` (1px), text `#18181B`, secondary text `#71717A`
+- Accent (buttons, focus, links): one calm colour, e.g. `#2563EB`
+- Agent signature colours (soft but clear on white): Ace `#18181B`, Analyst `#2563EB`, Architect `#D97706`, Developer `#7C3AED`, Tester `#059669`, Reviewer `#DC2626`
+- Status: thinking blue, tool amber, blocked red, done green (same hues as above)
+
+**Typography:** Inter (or the system UI font), 14px base, weights 400/500/600 only; JetBrains Mono for code and session views.
+
+**Components:** shadcn/ui restyled to the tokens: 8px radius, 1px borders, no drop shadows except a very soft one on dialogs and the floating Agent Drawer. Icons: Lucide, 1.5px stroke.
+
+**Layout:** the 3D office takes most of the screen on a white canvas; panels (Live Feed, Agent Drawer, HUD, task board) are thin, white, separated by hairline borders, collapsible.
+
+**3D look:** white/off-white matte materials (no textures), slightly different greys to separate floors, walls and furniture; soft directional daylight + ambient light; contact shadows instead of hard shadows; characters are white/grey with **only their accessory and a ring/band in their signature colour**; desk lamps glow softly in the status colour; bug creatures are small and in the status red. Speech bubbles are white cards with a hairline border.
+
+**Motion:** subtle and quick (150–250 ms UI transitions, smooth eased 3D movement). Nothing bouncy except the bug-fixed confetti and the celebration.
+
+**Light theme only** for now.
 
 ---
 
@@ -333,6 +381,16 @@ Record per run: mode, benchmark task, Claude model, total time, number of Claude
 
 At each milestone, tell me what to run to see it working.
 
+### Build Mode milestones (after Milestone 3, before Milestone 4)
+
+- **H1 – Projects + single agent:** create/open a project folder, spawn one agent, chat with it, live session view in the Agent Drawer, `--resume` across restarts.
+- **H2 – Team + Ace + team MCP:** multiple agents, Ace orchestration, inbox routing, task board, office driven by real events.
+- **H3 – Approvals + safety:** `--permission-prompt-tool` → Manager's door, deny list, budgets, circuit breaker.
+- **H4 – Git worktrees + merge flow + Code view** with diffs per agent.
+- **H5 – Process models in Build Mode, per-agent engine choice (Claude / Ollama), Preview station, project memory.**
+
+Then continue with Experiment Mode Milestones 4–9.
+
 ---
 
 ## 13. Rules for you (Claude Code)
@@ -343,3 +401,64 @@ At each milestone, tell me what to run to see it working.
 - Keep commits small and meaningful.
 - If an LLM provider fails or rate-limits, back off and retry; never crash the whole run.
 - Prefer simple, working, demo-reliable solutions over clever ones. This must work flawlessly on camera.
+
+---
+
+## 14. Build Mode — the multi-agent harness
+
+Goal: a local-first harness where the user builds **any real project** with a team of AI agents, watched in the 3D office. It must be our own design, not a copy of any existing harness (e.g. Munder Difflin). Its differentiators: **process-model-driven teamwork** (the office layout and the team's workflow follow Waterfall, Agile or Free), the 3D office, and measured results.
+
+### 14.1 Projects
+- The user creates a new project (empty folder + `git init`) or opens an existing folder.
+- Each project has its own agents, task board, memory, event history and settings, stored in SQLite plus a `.aceternal/` folder inside the project (gitignored).
+- Several projects can exist; one is open at a time in the office.
+
+### 14.2 Agents
+- Default team: **Ace** (lead / orchestrator), Analyst, Architect, Developer(s), Tester, Reviewer. The user can **hire** (add) or **fire** (remove) agents, rename them, and edit each role prompt. Multiple Developers are allowed.
+- Each agent = a long-lived **Claude Code session**: each turn is a `claude -p ... --output-format stream-json --verbose --resume <session_id>` run (Section 3A), working directory = that agent's git worktree.
+- **Engine per agent:** Claude (subscription) or Ollama (local model), chosen when hiring. E.g. Ace and Reviewer on Claude, Developers on Ollama to save usage.
+- Unlike Experiment Mode, Build Mode agents **do get Claude Code's normal tools including Bash**, protected by the approval system (14.5).
+- The user can open any agent's **session view** (live stream of its thoughts, tool calls and results, rendered like a terminal) and **message that agent directly**.
+
+### 14.3 Ace and team communication
+- The user mainly talks to **Ace**. Ace breaks the request into tasks, assigns them, tracks progress and reports back.
+- A **team MCP server** (FastMCP) is attached to every Build Mode agent, with tools:
+  - `send_message(to, text)` — `to` = agent name, `team`, or `manager` (the user)
+  - `read_inbox()`
+  - `create_task(title, description, assignee, depends_on)` (Ace only), `update_task(id, status, note)`, `list_tasks()`
+  - `request_review(task_id)`, `ask_manager(question)` (shows as "asked you" in the UI)
+  - `remember(note)` / `recall(query)` — per-agent and project-wide markdown memory
+- An **orchestrator** in the backend routes messages between inboxes and **wakes** idle agents (starts their next `--resume` turn) when they have new mail or an assigned task. Agents never spawn each other's processes directly.
+- Cap on concurrently running agents (default 3) so the laptop and usage limits survive.
+
+### 14.4 Task board
+- Kanban: Backlog → To Do → In Progress → Review → Done, with dependencies and assignee.
+- In the office it is the sprint board wall (Agile) or a per-floor clipboard (Waterfall). In the 2D UI it is a full board the user can also edit by dragging.
+
+### 14.5 Safety and approvals
+- Each agent runs with Claude Code's `--permission-prompt-tool` pointing to our own **approval MCP tool**. Verify the flag and its expected response format in the current docs.
+- Policy, configurable per project:
+  - **Auto-allow:** reading files, editing files inside the agent's worktree, safe commands (tests, linters, builds, `git status/diff/log`).
+  - **Ask the Manager:** installing packages, network commands, running servers, `git push`, deleting files, anything outside the worktree.
+  - **Always deny:** commands matching a deny list (e.g. disk formatting, recursive delete outside the project, reading `~/.ssh` or `.env` files of other projects).
+- "Ask" requests become `approval_request` events: the agent walks to the Manager's glass door and knocks, and a dialog shows the exact command with Approve / Deny / Always allow for this project.
+- **Budgets and circuit breaker:** per-agent and per-project caps on turns; detect loops (same error or same action repeated N times) → steer the agent with a message, then pause it, then stop it and tell Ace and the user.
+- Optional later: run a project inside a Docker dev container.
+
+### 14.6 Git workflow
+- Each agent works on its own **git worktree + branch** (`aceternal/<agent>/<task-id>`), so agents never overwrite each other.
+- When a task reaches Review, the Reviewer reviews the diff; on approval, Ace merges into the main branch. Merge conflicts go back to the author agent.
+- Code view (Monaco) shows the file tree, each agent's branch, and diffs per commit.
+
+### 14.7 Process models in Build Mode (our unique feature)
+When the user starts work, they choose how the team operates; Ace's prompt and the orchestrator enforce it, and the office scene follows:
+- **Waterfall → Tower:** Ace runs the phases in order (requirements → design → implementation → testing → review); handoffs are documents dropping down the chute.
+- **Agile → Open Studio:** Ace plans sprints from a prioritised backlog, holds stand-ups (each agent posts a one-line update), and does a sprint review with the user at the end of each sprint.
+- **Free → Open Studio without sprints:** Ace assigns tasks freely (closest to a general harness).
+All Build Mode runs also record metrics (Section 10) so real projects add to the comparison data.
+
+### 14.8 Preview
+- A **Preview station** prop in the office: when an agent starts a dev server (after approval), its URL appears in the UI with an "Open preview" button.
+
+### 14.9 Events
+Reuse the Section 8 events. Add only what is needed, e.g. `task_created` / `task_updated`, `agent_hired` / `agent_removed`, `inbox_delivered`, `merge_completed`, `preview_ready`, `circuit_breaker`. Ask me before changing existing event fields.
