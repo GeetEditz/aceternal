@@ -1,0 +1,73 @@
+/** Typed REST client for Build Mode (backend/app/build/api.py). */
+
+export interface Project {
+  id: string;
+  name: string;
+  path: string;
+  run_id: string;
+  created_at: string;
+  last_opened_at: string;
+}
+
+export type BuildRole = "ace" | "analyst" | "architect" | "developer" | "tester" | "reviewer";
+export const BUILD_ROLES: BuildRole[] = ["ace", "analyst", "architect", "developer", "tester", "reviewer"];
+
+export interface Agent {
+  id: string;
+  project_id: string;
+  name: string;
+  role: string;
+  engine: string;
+  model: string;
+  session_id: string;
+  session_started: boolean;
+  status: "idle" | "working" | "error";
+  turns: number;
+  cost_usd: number;
+  busy: boolean;
+}
+
+export interface DirListing {
+  path: string;
+  parent: string | null;
+  dirs: string[];
+}
+
+export interface Health {
+  status: "ok";
+  version: string;
+  engine: { engine: string; model: string; cli_found: boolean; logged_in: boolean | null; detail: string };
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+  });
+  if (!res.ok) {
+    let detail = `${res.status} ${res.statusText}`;
+    try {
+      const body = (await res.json()) as { detail?: unknown };
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      /* keep status text */
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as T;
+}
+
+const post = <T>(url: string, body: unknown = {}) => request<T>(url, { method: "POST", body: JSON.stringify(body) });
+
+export const api = {
+  health: () => request<Health>("/api/health"),
+  projects: () => request<Project[]>("/api/projects"),
+  createProject: (name: string, parent_dir?: string) => post<Project>("/api/projects", { name, parent_dir }),
+  openProject: (path: string) => post<Project>("/api/projects/open", { path }),
+  dirs: (path?: string) => request<DirListing>(`/api/fs/dirs${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+  agents: (projectId: string) => request<Agent[]>(`/api/projects/${projectId}/agents`),
+  hire: (projectId: string, name: string, role: BuildRole) =>
+    post<Agent>(`/api/projects/${projectId}/agents`, { name, role }),
+  message: (agentId: string, text: string) => post<{ queued: boolean }>(`/api/agents/${agentId}/messages`, { text }),
+  stop: (agentId: string) => post<{ stopped: boolean }>(`/api/agents/${agentId}/stop`),
+};

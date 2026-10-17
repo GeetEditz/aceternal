@@ -160,6 +160,42 @@ class RunCompletedPayload(_Model):
     outcome: RunOutcome
 
 
+# --- Build Mode (Section 14.9: new types only, existing ones unchanged) ------
+
+Engine = Literal["claude", "ollama"]
+SessionEntryKind = Literal[
+    "user",            # message sent to the agent (by the manager)
+    "turn_started",
+    "text",            # assistant text
+    "thinking",
+    "tool_use",
+    "tool_result",
+    "turn_completed",  # data: cost_usd, num_turns, duration_ms, usage
+    "error",
+    "system",
+]
+
+
+class AgentHiredPayload(_Model):
+    agent_id: str
+    name: str
+    role: str
+    engine: Engine
+    model: str
+
+
+class SessionEntryPayload(_Model):
+    """One line of an agent's live session view (rendered like a terminal)."""
+
+    agent_id: str
+    kind: SessionEntryKind
+    text: str
+    tool: str | None = None
+    tool_use_id: str | None = None
+    is_error: bool = False
+    data: dict[str, Any] | None = None
+
+
 # ---------------------------------------------------------------------------
 # Envelopes (one class per event type -> discriminated union)
 # ---------------------------------------------------------------------------
@@ -261,6 +297,16 @@ class RunCompletedEvent(_Envelope):
     payload: RunCompletedPayload
 
 
+class AgentHiredEvent(_Envelope):
+    type: Literal["agent_hired"] = "agent_hired"
+    payload: AgentHiredPayload
+
+
+class SessionEntryEvent(_Envelope):
+    type: Literal["session_entry"] = "session_entry"
+    payload: SessionEntryPayload
+
+
 Event = Annotated[
     Union[
         RunStartedEvent,
@@ -281,6 +327,8 @@ Event = Annotated[
         ApprovalRequestEvent,
         MetricsUpdateEvent,
         RunCompletedEvent,
+        AgentHiredEvent,
+        SessionEntryEvent,
     ],
     Field(discriminator="type"),
 ]

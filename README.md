@@ -4,7 +4,8 @@ A multi-agent AI software team (Analyst, Architect, Developer, Tester, Reviewer)
 projects under two SDLC process models (**Waterfall** and **Agile**) and measures which produces better software.
 Shown as a live 3D office. Full spec: [ACETERNAL_SPEC.md](ACETERNAL_SPEC.md).
 
-> Status: **Milestone 2 (fake run + replay)**: scripted Waterfall/Agile runs, Race, Replay, speed control.
+> Status: **Build Mode H1**: projects, one Claude Code agent, chat, live session view, `--resume` across restarts.
+> Milestones 1–2 (event stream, fake runs, Race, Replay) are at `/dev`.
 
 ## Setup
 
@@ -53,3 +54,14 @@ the chosen speed.
 
 > Database schema changes during development: if the backend fails on startup after an update,
 > delete `backend/aceternal.db` (it is recreated automatically).
+
+## Build Mode (H1)
+
+Open http://localhost:5173, create a project (new folder + `git init`) or open an existing folder, hire **Ace**,
+and chat. Each agent is one long-lived Claude Code session: we choose its session UUID, the first turn runs with
+`--session-id`, every later turn (also after a backend restart) with `--resume`. All CLI calls go through
+`backend/app/claude_runner.py`.
+
+Safety until approvals land (H3): agents run with `--restricted --tools Read,Edit,Write,Glob,Grep
+--permission-prompts none --strict-mcp-config`, i.e. file tools only, confined to the project folder, no shell.
+Requires `claude` installed and logged in once (`/api/health` reports it).

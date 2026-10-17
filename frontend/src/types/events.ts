@@ -133,6 +133,39 @@ export interface RunCompletedPayload {
   outcome: RunOutcome;
 }
 
+// --- Build Mode (Section 14.9: new types only) -------------------------------
+
+export type Engine = "claude" | "ollama";
+export type SessionEntryKind =
+  | "user"
+  | "turn_started"
+  | "text"
+  | "thinking"
+  | "tool_use"
+  | "tool_result"
+  | "turn_completed"
+  | "error"
+  | "system";
+
+export interface AgentHiredPayload {
+  agent_id: string;
+  name: string;
+  role: string;
+  engine: Engine;
+  model: string;
+}
+
+export interface SessionEntryPayload {
+  agent_id: string;
+  kind: SessionEntryKind;
+  text: string;
+  tool: string | null;
+  tool_use_id: string | null;
+  is_error: boolean;
+  /** turn_completed: cost_usd, num_turns, duration_ms, usage */
+  data: Record<string, unknown> | null;
+}
+
 // --- Envelope + discriminated union -----------------------------------------
 
 export interface EventPayloadMap {
@@ -154,6 +187,8 @@ export interface EventPayloadMap {
   approval_request: ApprovalRequestPayload;
   metrics_update: MetricsUpdatePayload;
   run_completed: RunCompletedPayload;
+  agent_hired: AgentHiredPayload;
+  session_entry: SessionEntryPayload;
 }
 
 export type EventType = keyof EventPayloadMap;

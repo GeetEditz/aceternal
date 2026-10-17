@@ -4,7 +4,9 @@ Run with:  uvicorn app.main:app --reload   (from the backend/ folder)
 """
 
 import asyncio
-import shutil
+import json
+import subprocess
+import time
 import uuid
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
@@ -17,10 +19,13 @@ from sqlmodel import Session, col, select
 
 from app import __version__
 from app.config import get_settings
-from app.db import get_session, init_db
+from app.build.api import router as build_router
+from app.build.supervisor import AgentSupervisor
+from app.claude_runner import find_claude
+from app.db import get_engine, get_session, init_db
 from app.events import EventAdapter, ProcessMode, broadcaster, event_to_json
 from app.fake_run import build_script
-from app.models import Run
+from app.models import Agent, Run
 from app.replay import run_playback, steps_from_history
 
 # Playback speed multiplier for fake runs and replays (1x, 2x, 5x ...).
@@ -36,10 +41,22 @@ def _spawn(coro: Coroutine[Any, Any, None]) -> None:
     task.add_done_callback(_tasks.discard)
 
 
+def _reset_interrupted_agents() -> None:
+    """Agents that were mid-turn when the backend stopped are idle now (their session is kept)."""
+    with Session(get_engine()) as session:
+        for agent in session.exec(select(Agent).where(Agent.status == "working")).all():
+            agent.status = "idle"
+            session.add(agent)
+        session.commit()
+
+
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     init_db()
+    _reset_interrupted_agents()
+    app.state.supervisor = AgentSupervisor()
     yield
+    await app.state.supervisor.shutdown()
     for task in list(_tasks):
         task.cancel()
 
@@ -51,6 +68,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(build_router)
 
 
 # ---------------------------------------------------------------------------
@@ -62,6 +80,7 @@ class EngineHealth(BaseModel):
     engine: Literal["claude", "ollama"]
     model: str
     cli_found: bool
+    logged_in: bool | None  # None = not checked (e.g. ollama engine)
     detail: str
 
 
@@ -71,19 +90,44 @@ class Health(BaseModel):
     engine: EngineHealth
 
 
+_auth_cache: tuple[float, bool | None] = (0.0, None)
+
+
+def _claude_logged_in(claude_bin: str) -> bool | None:
+    """`claude auth status` prints JSON with loggedIn; cached for a minute (it spawns a process)."""
+    global _auth_cache
+    checked_at, value = _auth_cache
+    if time.monotonic() - checked_at < 60 and value is not None:
+        return value
+    try:
+        out = subprocess.run([claude_bin, "auth", "status"], capture_output=True, text=True, timeout=20,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        value = bool(json.loads(out.stdout).get("loggedIn"))
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        value = None
+    _auth_cache = (time.monotonic(), value)
+    return value
+
+
 @app.get("/api/health", response_model=Health)
 def health() -> Health:
     settings = get_settings()
-    cli_found = shutil.which("claude") is not None
+    claude_bin = find_claude(settings.claude_bin)
     model = settings.ollama_model if settings.aceternal_engine == "ollama" else settings.claude_model
-    # Full login / Ollama reachability checks arrive with the real agents (Milestone 5).
-    detail = "Claude Code CLI found on PATH" if cli_found else "Claude Code CLI not found on PATH"
+    logged_in: bool | None = None
+    if claude_bin is None:
+        detail = "Claude Code CLI not found on PATH"
+    elif settings.aceternal_engine == "claude":
+        logged_in = _claude_logged_in(claude_bin)
+        detail = {True: "Claude Code ready (logged in)", False: "Claude Code is not logged in: run `claude` once",
+                  None: "Claude Code found; login status unknown"}[logged_in]
+    else:
+        detail = "Claude Code found (Ollama check arrives in H5)"
     return Health(
         status="ok",
         version=__version__,
-        engine=EngineHealth(
-            engine=settings.aceternal_engine, model=model, cli_found=cli_found, detail=detail
-        ),
+        engine=EngineHealth(engine=settings.aceternal_engine, model=model, cli_found=claude_bin is not None,
+                            logged_in=logged_in, detail=detail),
     )
 
 

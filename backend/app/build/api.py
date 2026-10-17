@@ -1,0 +1,166 @@
+"""REST endpoints for Build Mode: projects, agents, messages."""
+
+import uuid
+from pathlib import Path
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlmodel import Session, col, select
+
+from app.build.projects import ProjectError, create_project, open_project
+from app.build.supervisor import AgentSupervisor
+from app.config import get_settings
+from app.db import get_session
+from app.events import broadcaster
+from app.models import Agent, Project
+
+router = APIRouter(prefix="/api")
+
+def get_supervisor(request: Request) -> AgentSupervisor:
+    supervisor: AgentSupervisor = request.app.state.supervisor
+    return supervisor
+
+
+def _project_or_404(session: Session, project_id: str) -> Project:
+    project = session.get(Project, project_id)
+    if project is None:
+        raise HTTPException(404, "project not found")
+    return project
+
+
+# --- Projects ----------------------------------------------------------------
+
+
+class CreateProjectRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    parent_dir: str | None = None  # default: settings.projects_dir
+
+
+class OpenProjectRequest(BaseModel):
+    path: str
+
+
+@router.get("/projects", response_model=list[Project])
+def list_projects(session: Session = Depends(get_session)) -> list[Project]:
+    return list(session.exec(select(Project).order_by(col(Project.last_opened_at).desc())).all())
+
+
+@router.post("/projects", response_model=Project, status_code=201)
+def new_project(req: CreateProjectRequest, session: Session = Depends(get_session)) -> Project:
+    parent = Path(req.parent_dir).expanduser() if req.parent_dir else get_settings().projects_dir
+    try:
+        return create_project(session, req.name, parent)
+    except ProjectError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/projects/open", response_model=Project)
+def open_existing(req: OpenProjectRequest, session: Session = Depends(get_session)) -> Project:
+    try:
+        return open_project(session, req.path)
+    except ProjectError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/projects/{project_id}", response_model=Project)
+def get_project(project_id: str, session: Session = Depends(get_session)) -> Project:
+    return _project_or_404(session, project_id)
+
+
+class DirListing(BaseModel):
+    path: str
+    parent: str | None
+    dirs: list[str]
+
+
+@router.get("/fs/dirs", response_model=DirListing)
+def list_dirs(path: str | None = None) -> DirListing:
+    """Folder browser for "Open project" (local-first app; folders only, no file contents)."""
+    folder = Path(path).expanduser() if path else Path.home()
+    if not folder.is_absolute() or not folder.is_dir():
+        raise HTTPException(400, "not a folder")
+    folder = folder.resolve()
+    try:
+        dirs = sorted(
+            (p.name for p in folder.iterdir() if p.is_dir() and not p.name.startswith((".", "$"))),
+            key=str.lower,
+        )
+    except PermissionError:
+        dirs = []
+    parent = str(folder.parent) if folder.parent != folder else None
+    return DirListing(path=str(folder), parent=parent, dirs=dirs)
+
+
+# --- Agents ------------------------------------------------------------------
+
+
+class HireAgentRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    role: Literal["ace", "analyst", "architect", "developer", "tester", "reviewer"] = "ace"
+    engine: Literal["claude", "ollama"] | None = None
+    model: str | None = None
+
+
+class AgentView(BaseModel):
+    id: str
+    project_id: str
+    name: str
+    role: str
+    engine: str
+    model: str
+    session_id: str
+    session_started: bool
+    status: str
+    turns: int
+    cost_usd: float
+    busy: bool = False
+
+
+def _view(agent: Agent, supervisor: AgentSupervisor) -> AgentView:
+    return AgentView(**agent.model_dump(), busy=supervisor.is_busy(agent.id))
+
+
+@router.get("/projects/{project_id}/agents", response_model=list[AgentView])
+def list_agents(project_id: str, session: Session = Depends(get_session),
+                supervisor: AgentSupervisor = Depends(get_supervisor)) -> list[AgentView]:
+    _project_or_404(session, project_id)
+    agents = session.exec(select(Agent).where(Agent.project_id == project_id)
+                          .order_by(col(Agent.created_at))).all()
+    return [_view(a, supervisor) for a in agents]
+
+
+@router.post("/projects/{project_id}/agents", response_model=AgentView, status_code=201)
+async def hire_agent(project_id: str, req: HireAgentRequest, session: Session = Depends(get_session),
+                     supervisor: AgentSupervisor = Depends(get_supervisor)) -> AgentView:
+    project = _project_or_404(session, project_id)
+    settings = get_settings()
+    engine = req.engine or settings.aceternal_engine
+    model = req.model or (settings.ollama_model if engine == "ollama" else settings.claude_model)
+    agent = Agent(id=uuid.uuid4().hex[:12], project_id=project.id, name=req.name.strip(), role=req.role,
+                  engine=engine, model=model, session_id=str(uuid.uuid4()))
+    session.add(agent)
+    session.commit()
+    session.refresh(agent)
+    await broadcaster.emit(project.run_id, "agent_hired", {
+        "agent_id": agent.id, "name": agent.name, "role": agent.role, "engine": engine, "model": model,
+    })
+    return _view(agent, supervisor)
+
+
+class MessageRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=20000)
+
+
+@router.post("/agents/{agent_id}/messages", status_code=202)
+async def message_agent(agent_id: str, req: MessageRequest, session: Session = Depends(get_session),
+                        supervisor: AgentSupervisor = Depends(get_supervisor)) -> dict[str, bool]:
+    if session.get(Agent, agent_id) is None:
+        raise HTTPException(404, "agent not found")
+    await supervisor.send(agent_id, req.text)
+    return {"queued": True}
+
+
+@router.post("/agents/{agent_id}/stop")
+def stop_agent(agent_id: str, supervisor: AgentSupervisor = Depends(get_supervisor)) -> dict[str, bool]:
+    return {"stopped": supervisor.stop(agent_id)}

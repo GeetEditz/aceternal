@@ -1,47 +1,151 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+/*
+ * Aceternal design system (spec Section 9A): white and minimalistic, light only.
+ * Every colour in the app (UI and 3D materials) comes from these tokens.
+ * Colour carries meaning only: which agent, what status.
+ */
 :root {
-  --bg: #0b1226;
-  --card: #131c38;
-  --text: #e6ebff;
-  --muted: #8a95c2;
-  --good: #4ade80;
-  --bad: #f87171;
-  --warn: #facc15;
-  font-family: system-ui, sans-serif;
-  color: var(--text);
-  background: var(--bg);
+  /* Surfaces & text */
+  --background: #ffffff;
+  --surface: #fafafa;
+  --surface-subtle: #f4f4f5;
+  --border: #e4e4e7;
+  --foreground: #18181b;
+  --muted-foreground: #71717a;
+  --accent-blue: #2563eb;
+
+  /* Agent signature colours */
+  --agent-ace: #18181b;
+  --agent-analyst: #2563eb;
+  --agent-architect: #d97706;
+  --agent-developer: #7c3aed;
+  --agent-tester: #059669;
+  --agent-reviewer: #dc2626;
+
+  /* Status (same hues) */
+  --status-thinking: #2563eb;
+  --status-tool: #d97706;
+  --status-blocked: #dc2626;
+  --status-done: #059669;
+  --status-idle: #a1a1aa;
+
+  /* shadcn/ui semantic tokens mapped onto the palette */
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover: var(--background);
+  --popover-foreground: var(--foreground);
+  --primary: var(--accent-blue);
+  --primary-foreground: #ffffff;
+  --secondary: var(--surface-subtle);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--surface-subtle);
+  --accent: var(--surface-subtle);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--status-blocked);
+  --input: var(--border);
+  --ring: color-mix(in srgb, var(--accent-blue) 45%, transparent);
+  --radius: 0.5rem; /* 8px */
+
+  --sidebar: var(--surface);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--accent-blue);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--surface-subtle);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+
+  --chart-1: var(--agent-analyst);
+  --chart-2: var(--agent-architect);
+  --chart-3: var(--agent-developer);
+  --chart-4: var(--agent-tester);
+  --chart-5: var(--agent-reviewer);
 }
-body { margin: 0; }
-.page { max-width: 900px; margin: 0 auto; padding: 24px 16px; }
-h1 { margin: 0; }
-.muted { color: var(--muted); }
-.good { color: var(--good); }
-.bad { color: var(--bad); }
-.card { background: var(--card); border-radius: 10px; padding: 16px; margin-top: 16px; }
-.card h2 { margin-top: 0; font-size: 1.05rem; }
-.row { display: flex; flex-wrap: wrap; gap: 8px; }
-input, select, button {
-  font: inherit; padding: 6px 10px; border-radius: 6px;
-  border: 1px solid #2a3768; background: #0e1630; color: var(--text);
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+
+  --color-agent-ace: var(--agent-ace);
+  --color-agent-analyst: var(--agent-analyst);
+  --color-agent-architect: var(--agent-architect);
+  --color-agent-developer: var(--agent-developer);
+  --color-agent-tester: var(--agent-tester);
+  --color-agent-reviewer: var(--agent-reviewer);
+  --color-status-thinking: var(--status-thinking);
+  --color-status-tool: var(--status-tool);
+  --color-status-blocked: var(--status-blocked);
+  --color-status-done: var(--status-done);
+  --color-status-idle: var(--status-idle);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
+  --radius-3xl: var(--radius);
+  --radius-4xl: var(--radius);
+
+  /* The only shadow allowed: dialogs and the floating Agent Drawer. */
+  --shadow-soft: 0 12px 32px -8px rgb(24 24 27 / 0.08), 0 2px 6px -2px rgb(24 24 27 / 0.04);
+
+  /* UI motion: subtle and quick. */
+  --default-transition-duration: 180ms;
 }
-input { flex: 1; min-width: 200px; }
-select { max-width: 100%; }
-button { cursor: pointer; background: #2b4bd6; border-color: #2b4bd6; }
-button:disabled { opacity: 0.5; cursor: default; }
-.ws-open { color: var(--good); }
-.ws-connecting { color: var(--warn); }
-.ws-closed { color: var(--bad); }
-.events { font-size: 0.9rem; padding-left: 0; list-style: none; }
-.events li { padding: 4px 0; border-bottom: 1px solid #1d2850; overflow-wrap: anywhere; }
-.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.controls .sep { flex: 0 0 16px; }
-.controls .full { flex-basis: 100%; margin: 4px 0 0; }
-.page { max-width: 1400px; }
-.streams { display: grid; gap: 16px; grid-template-columns: 1fr; }
-@media (min-width: 900px) { .streams.cols-2 { grid-template-columns: 1fr 1fr; } }
-.stream h2 { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
-.hud { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin: 0 0 8px; }
-.hud div { background: #0e1630; border-radius: 6px; padding: 6px 8px; }
-.hud dt { font-size: 0.75rem; color: var(--muted); }
-.hud dd { margin: 0; font-weight: 600; }
-.stream .events { max-height: 60vh; overflow-y: auto; }
-.events li { border-left: 3px solid #3a4780; padding-left: 8px; }
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-sm text-foreground antialiased; /* 14px base */
+  }
+  /* Lucide icons at a 1.5px stroke. */
+  .lucide {
+    stroke-width: 1.5;
+  }
+}

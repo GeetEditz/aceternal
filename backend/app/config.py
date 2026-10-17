@@ -32,6 +32,14 @@ class Settings(BaseSettings):
     agent_turn_timeout_s: int = 600
     tool_timeout_s: int = 120
 
+    # --- Build Mode (Section 14) ---
+    # Where "New project" creates folders by default.
+    projects_dir: Path = Path.home() / "AceternalProjects"
+    # Max agents running a turn at the same time (laptop + usage limits).
+    max_concurrent_agents: int = 3
+    # Path to the Claude Code CLI; empty = look it up on PATH.
+    claude_bin: str = ""
+
     # --- Storage ---
     database_url: str = f"sqlite:///{(REPO_ROOT / 'backend' / 'aceternal.db').as_posix()}"
     runs_dir: Path = REPO_ROOT / "backend" / "runs"

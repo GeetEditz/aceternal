@@ -62,3 +62,40 @@ class RunMetrics(SQLModel, table=True):
     sprints_used: int = 0
     reviewer_outcome: str | None = None  # "approve" | "reject"
     requirement_completion_pct: float | None = None
+
+
+# ---------------------------------------------------------------------------
+# Build Mode (Section 14)
+# ---------------------------------------------------------------------------
+
+
+class Project(SQLModel, table=True):
+    """A real project folder the team works on. One is open at a time in the office."""
+
+    id: str = Field(primary_key=True)
+    name: str
+    path: str = Field(unique=True)
+    # The project's event channel: a long-lived Run of kind "build", so history,
+    # WebSocket streaming and replay work exactly as for any other run.
+    run_id: str = Field(foreign_key="run.id")
+    created_at: datetime = Field(default_factory=utcnow)
+    last_opened_at: datetime = Field(default_factory=utcnow)
+
+
+class Agent(SQLModel, table=True):
+    """A Build Mode agent = one long-lived Claude Code session."""
+
+    id: str = Field(primary_key=True)
+    project_id: str = Field(foreign_key="project.id", index=True)
+    name: str
+    role: str  # ace | analyst | architect | developer | tester | reviewer
+    engine: str = "claude"  # claude | ollama
+    model: str
+    # We choose the session UUID ourselves: the first turn passes --session-id,
+    # later turns (also after a backend restart) pass --resume.
+    session_id: str
+    session_started: bool = False
+    status: str = "idle"  # idle | working | error
+    turns: int = 0
+    cost_usd: float = 0.0
+    created_at: datetime = Field(default_factory=utcnow)

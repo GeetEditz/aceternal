@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { AGENT_COLORS } from "../agentColors";
+import { roleColor } from "../agentColors";
+import "../dev.css";
 import { useRunStore, type RunStream } from "../store/runStore";
 import type { AceternalEvent, AgentRole, MetricsSnapshot, ProcessMode } from "../types/events";
 import { connectRunStream } from "../ws/client";
 
 /**
- * Milestone 1–2 check page: fake runs, Race, Replay and the raw event stream.
- * Replaced by the 3D office in Milestone 3.
+ * Developer test page (/dev): fake runs, Race, Replay and the raw event stream.
  */
 
 interface Health {
@@ -244,7 +244,7 @@ function agentOf(e: AceternalEvent): AgentRole | null {
 
 function colorOf(e: AceternalEvent): string {
   const agent = agentOf(e);
-  return agent ? AGENT_COLORS[agent] : "#3a4780";
+  return agent ? roleColor(agent) : "var(--border)";
 }
 
 function describe(e: AceternalEvent): string {
@@ -284,5 +284,9 @@ function describe(e: AceternalEvent): string {
       return `llm_calls=${e.payload.metrics.llm_calls} bugs_open=${e.payload.metrics.bugs_open}`;
     case "run_completed":
       return e.payload.outcome;
+    case "agent_hired":
+      return `${e.payload.name} (${e.payload.role})`;
+    case "session_entry":
+      return `${e.payload.agent_id} ${e.payload.kind}: ${e.payload.text.slice(0, 120)}`;
   }
 }
