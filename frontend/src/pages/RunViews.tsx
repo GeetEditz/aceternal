@@ -46,7 +46,7 @@ export function RunOffice() {
       <div className="flex h-full items-center justify-center text-center">
         <div>
           <p className="font-medium">Run not found</p>
-          <Link to="/runs" className="mt-2 inline-block text-primary hover:underline">All runs</Link>
+          <Link to="/projects" className="mt-2 inline-block text-primary hover:underline">Projects</Link>
         </div>
       </div>
     );
@@ -56,7 +56,7 @@ export function RunOffice() {
     <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-10 shrink-0 items-center gap-3 border-b px-4">
-          <Link to="/runs" className="text-muted-foreground hover:text-foreground">Runs</Link>
+          <Link to="/projects" className="text-muted-foreground hover:text-foreground">Projects</Link>
           <span className="text-muted-foreground">/</span>
           <span className="font-medium capitalize">{run?.mode ?? "…"}</span>
           <span className="text-xs text-muted-foreground">
@@ -101,7 +101,7 @@ export function RacePage() {
       <div className="flex h-full items-center justify-center text-center">
         <div>
           <p className="font-medium">Race not found</p>
-          <Link to="/runs" className="mt-2 inline-block text-primary hover:underline">All runs</Link>
+          <Link to="/projects" className="mt-2 inline-block text-primary hover:underline">Projects</Link>
         </div>
       </div>
     );

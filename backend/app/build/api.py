@@ -168,8 +168,6 @@ async def hire_agent(project_id: str, req: HireAgentRequest, session: Session = 
     settings = get_settings()
     # Default engine: what the user chose at first-run setup, else .env.
     saved = get_engine_setting()
-    if saved is not None and saved.engine == "demo":
-        raise HTTPException(409, "demo mode: set up an engine to hire agents")
     default_engine = saved.engine if saved is not None else settings.aceternal_engine
     engine = req.engine or default_engine
     saved_model = saved.ollama_model if saved is not None and saved.engine == "ollama" else None

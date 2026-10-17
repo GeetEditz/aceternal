@@ -1,5 +1,5 @@
 import { Outlet, redirect, type LoaderFunctionArgs, type RouteObject } from "react-router";
-import { NotFound, ProjectsPage, ResultsPage, RunsPage, SettingsPage } from "@/pages/Pages";
+import { NotFound, ProjectsPage, SettingsPage } from "@/pages/Pages";
 import { ChooseEngine, SetupLayout } from "@/pages/setup/SetupPages";
 import { ClaudeChecklist } from "@/pages/setup/ClaudeChecklist";
 import { OllamaChecklist } from "@/pages/setup/OllamaChecklist";
@@ -14,10 +14,8 @@ async function guardLoader({ request }: LoaderFunctionArgs) {
   return target ? redirect(target) : null;
 }
 
-/** "/": the last opened project, else the project list (demo mode: the runs). */
+/** "/": the last opened project, else the project list. */
 async function homeLoader() {
-  const settings = await loadSettings();
-  if (settings.engine === "demo") return redirect("/runs");
   const projects = (await fetch("/api/projects").then((r) => (r.ok ? r.json() : []))) as { id: string }[];
   const last = lastProject();
   const target = projects.find((p) => p.id === last) ?? projects[0];
@@ -47,9 +45,13 @@ export const routes: RouteObject[] = [
           { path: "ollama", element: <OllamaChecklist /> },
         ],
       },
-      { path: "dev", lazy: async () => ({ Component: (await import("@/pages/SkeletonPage")).SkeletonPage }) },
-      { path: "dev/model", lazy: async () => ({ Component: (await import("@/pages/ModelViewer")).ModelViewer }) },
-      { path: "dev/people", lazy: async () => ({ Component: (await import("@/pages/DevPeople")).DevPeople }) },
+      // Tuning pages for development builds only (not in production).
+      ...(import.meta.env.DEV
+        ? [
+            { path: "dev/model", lazy: async () => ({ Component: (await import("@/pages/ModelViewer")).ModelViewer }) },
+            { path: "dev/people", lazy: async () => ({ Component: (await import("@/pages/DevPeople")).DevPeople }) },
+          ]
+        : []),
       {
         element: <AppLayout />,
         children: [
@@ -64,10 +66,12 @@ export const routes: RouteObject[] = [
               { path: "code", lazy: async () => ({ Component: (await office()).CodeRoute }) },
             ],
           },
-          { path: "runs", element: <RunsPage /> },
+          // The runs list page was removed; single runs and races still open by id.
+          { path: "runs", loader: () => redirect("/") },
           { path: "runs/:runId", lazy: async () => ({ Component: (await runViews()).RunOffice }) },
           { path: "race/:raceId", lazy: async () => ({ Component: (await runViews()).RacePage }) },
-          { path: "results", element: <ResultsPage /> },
+          // The results page was removed on request.
+          { path: "results", loader: () => redirect("/") },
           { path: "settings", element: <SettingsPage /> },
         ],
       },

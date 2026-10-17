@@ -28,6 +28,7 @@ from app.claude_runner import find_claude
 from app.db import get_engine, get_session, init_db
 from app.events import EventAdapter, ProcessMode, broadcaster, event_to_json
 from app.fake_run import build_script
+from app.media import now_playing
 from app.models import Agent, Run
 from app.replay import run_playback, steps_from_history
 
@@ -134,6 +135,18 @@ def health() -> Health:
         engine=EngineHealth(engine=settings.aceternal_engine, model=model, cli_found=claude_bin is not None,
                             logged_in=logged_in, detail=detail),
     )
+
+
+# ---------------------------------------------------------------------------
+# Ambient: music on this PC (speakers in the office dance)
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/media/now-playing")
+def media_now_playing() -> dict[str, object]:
+    """Only whether Spotify is running/playing; never what is playing."""
+    np = now_playing()
+    return {"source": np.source, "running": np.running, "playing": np.playing}
 
 
 # ---------------------------------------------------------------------------

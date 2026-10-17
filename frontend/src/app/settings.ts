@@ -1,6 +1,6 @@
 /** App settings from the backend (SQLite), cached for route loaders and the top bar. */
 
-export type EngineChoice = "claude" | "ollama" | "demo";
+export type EngineChoice = "claude" | "ollama";
 
 export interface AppSettings {
   configured: boolean;
@@ -61,7 +61,6 @@ export function guardRedirect(pathname: string, settings: AppSettings): string |
 
 export function engineLabel(s: AppSettings | null): string {
   if (!s?.configured || !s.engine) return "Engine: not set";
-  if (s.engine === "demo") return "Demo mode";
   return s.engine === "claude" ? "Engine: Claude Code" : `Engine: Ollama · ${s.ollama_model ?? "?"}`;
 }
 

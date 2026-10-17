@@ -15,8 +15,6 @@ const isNarrow = () => window.matchMedia("(max-width: 767px)").matches;
 
 const NAV = [
   { to: "/projects", label: "Projects" },
-  { to: "/runs", label: "Runs" },
-  { to: "/results", label: "Results" },
   { to: "/settings", label: "Settings" },
 ];
 
@@ -77,7 +75,6 @@ export function AppLayout() {
             <span className="size-1.5 rounded-full" style={{ backgroundColor: statusColor(engineOk ? "done" : "tool") }} />
             {engineLabel(settings)}
           </Link>
-          <Link to="/dev" className="hover:text-foreground">dev</Link>
         </div>
       </header>
 

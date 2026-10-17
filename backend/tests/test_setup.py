@@ -159,9 +159,15 @@ def test_engine_setting_persists_and_drives_hiring(client: TestClient, tmp_path:
     agent = client.post(f"/api/projects/{project['id']}/agents", json={"name": "Ace", "role": "ace"}).json()
     assert (agent["engine"], agent["model"]) == ("ollama", "qwen2.5-coder:7b")
 
-    client.put("/api/settings/engine", json={"engine": "demo"})
-    assert client.post(f"/api/projects/{project['id']}/agents", json={"name": "B", "role": "ace"}).status_code == 409
+    assert client.put("/api/settings/engine", json={"engine": "demo"}).status_code == 422  # demo mode is gone
     assert client.put("/api/settings/engine", json={"engine": "gemini"}).status_code == 422
+
+
+def test_old_demo_choice_means_not_configured(client: TestClient) -> None:
+    from app.setup.store import ENGINE_KEY, set_setting
+
+    set_setting(ENGINE_KEY, {"engine": "demo", "ollama_model": None})
+    assert client.get("/api/settings").json()["configured"] is False
 
 
 # --- SPA fallback ----------------------------------------------------------------

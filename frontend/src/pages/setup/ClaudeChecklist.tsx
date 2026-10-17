@@ -5,7 +5,7 @@ import { useTitle } from "@/app/useTitle";
 import { CodeBox } from "@/components/CodeBox";
 import { Button } from "@/components/ui/button";
 import { NextDotFillButton } from "@/components/microkit/next-dot-fill-button";
-import { BackLink, InstallSteps, OS_NAME, SkipLink, useSetupInfo } from "./SetupPages";
+import { BackLink, InstallSteps, OS_NAME, useSetupInfo } from "./SetupPages";
 import { Step } from "./Step";
 import { getJson, useCheck, type CheckResult } from "./useCheck";
 
@@ -72,9 +72,6 @@ export function ClaudeChecklist() {
         >
           <RotateCw /> Re-check all
         </Button>
-        <span className="ml-auto">
-          <SkipLink />
-        </span>
       </div>
     </div>
   );

@@ -5,7 +5,6 @@ projects under two SDLC process models (**Waterfall** and **Agile**) and measure
 Shown as a live 3D office. Full spec: [ACETERNAL_SPEC.md](ACETERNAL_SPEC.md).
 
 > Status: **Build Mode H1**: projects, one Claude Code agent, chat, live session view, `--resume` across restarts.
-> Milestones 1–2 (event stream, fake runs, Race, Replay) are at `/dev`.
 
 ## Setup
 
@@ -57,7 +56,7 @@ the chosen speed.
 
 ## Build Mode (H1)
 
-Open http://localhost:5173, create a project (new folder + `git init`) or open an existing folder, hire **Ace**,
+Open http://localhost:5173. On first launch, choose your engine (Claude Code or Ollama) and pass the setup checks. Then create a project (new folder + `git init`) or open an existing folder, hire **Ace**,
 and chat. Each agent is one long-lived Claude Code session: we choose its session UUID, the first turn runs with
 `--session-id`, every later turn (also after a backend restart) with `--resume`. All CLI calls go through
 `backend/app/claude_runner.py`.

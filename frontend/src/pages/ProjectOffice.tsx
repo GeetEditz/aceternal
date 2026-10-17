@@ -3,7 +3,7 @@ import { Link, Outlet, useLocation, useMatch, useNavigate, useOutletContext, use
 import { PanelRight, Plus, Settings2 } from "lucide-react";
 import type { Agent, Project } from "@/build/api";
 import { sessionLines } from "@/build/session";
-import { loadSettings, rememberProject } from "@/app/settings";
+import { rememberProject } from "@/app/settings";
 import { useTitle } from "@/app/useTitle";
 import { Button } from "@/components/ui/button";
 import { SlidingUnderlineTabs } from "@/components/microkit/sliding-underline-tabs";
@@ -41,7 +41,6 @@ export function ProjectOffice() {
   const [missing, setMissing] = useState(false);
   const [feed, setFeed] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   const [hire, setHire] = useState(false);
-  const [demo, setDemo] = useState(false);
   const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
@@ -50,7 +49,6 @@ export function ProjectOffice() {
       if (p) rememberProject(p.id);
       else setMissing(true);
     });
-    void loadSettings().then((s) => setDemo(s.engine === "demo"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
@@ -107,12 +105,6 @@ export function ProjectOffice() {
             <PanelRight />
           </Button>
         </div>
-        {demo && (
-          <div className="border-b px-4 py-2 text-xs text-muted-foreground">
-            Demo mode: agents can't run yet. <Link to="/setup" className="text-primary hover:underline">Set up an engine</Link> or watch{" "}
-            <Link to="/runs" className="text-primary hover:underline">fake runs and replays</Link>.
-          </div>
-        )}
         <div className="relative min-h-0 flex-1">
           <OfficeCanvas
             runId={runId}
@@ -121,7 +113,7 @@ export function ProjectOffice() {
             onSelect={(id) => navigate(`/projects/${project.id}/agents/${id}`)}
             onOpenBoard={() => navigate(`/projects/${project.id}/tasks`)}
           />
-          {b.agents.length === 0 && !demo && (
+          {b.agents.length === 0 && (
             <div className="pointer-events-none absolute inset-0 flex items-end justify-center pb-10">
               <div className="pointer-events-auto rounded-lg border bg-background px-5 py-4 text-center">
                 <p className="font-medium">An empty studio</p>

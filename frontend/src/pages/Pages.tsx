@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link, useNavigate, useOutletContext } from "react-router";
-import { FolderOpen, FolderPlus, Play, Swords, Trash2 } from "lucide-react";
+import { Link, useOutletContext } from "react-router";
+import { FolderOpen, FolderPlus, Trash2 } from "lucide-react";
 import { api, type Project, type RunInfo } from "@/build/api";
 import { RemoveProjectDialog } from "@/panels/RemoveProjectDialog";
 import type { LayoutContext } from "@/app/AppLayout";
@@ -96,68 +96,7 @@ export function SpeedPicker({ value, onChange }: { value: number; onChange: (v: 
   );
 }
 
-export function RunsPage() {
-  useTitle("Runs");
-  const navigate = useNavigate();
-  const [runs, setRuns] = useState<RunInfo[]>([]);
-  const [speed, setSpeed] = useState(2);
-  useEffect(() => {
-    const load = () => void api.runs().then(setRuns).catch(() => undefined);
-    load();
-    const t = window.setInterval(load, 3000);
-    return () => window.clearInterval(t);
-  }, []);
-
-  return (
-    <PageFrame
-      title="Runs"
-      intro="Fake runs, real runs and replays. Open one to watch it in the office."
-      actions={
-        <>
-          <SpeedPicker value={speed} onChange={setSpeed} />
-          <Button variant="outline" onClick={() => void api.fakeRun("waterfall", speed).then((r) => navigate(`/runs/${r.id}`))}>
-            <Play /> Fake Waterfall
-          </Button>
-          <Button variant="outline" onClick={() => void api.fakeRun("agile", speed).then((r) => navigate(`/runs/${r.id}`))}>
-            <Play /> Fake Agile
-          </Button>
-          <Button onClick={() => void api.fakeRace(speed).then((r) => navigate(`/race/${r.race_id}`))}>
-            <Swords /> Fake Race
-          </Button>
-        </>
-      }
-    >
-      {runs.length === 0 ? (
-        <p className="text-muted-foreground">No runs yet. Start a fake run above.</p>
-      ) : (
-        <div className="overflow-hidden rounded-lg border">
-          {runs.map((r) => (
-            <Link key={r.id} to={r.race_id ? `/race/${r.race_id}` : `/runs/${r.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-2.5 last:border-b-0 hover:bg-surface">
-              <span className="w-20 font-medium capitalize">{r.mode}</span>
-              <span className="w-16 text-xs text-muted-foreground">{r.kind}{r.race_id ? " · race" : ""}</span>
-              <span className="min-w-0 flex-1 truncate text-muted-foreground">{r.task}</span>
-              <span className="text-xs text-muted-foreground">{r.status}</span>
-              <span className="text-xs text-muted-foreground">{when(r.created_at)}</span>
-            </Link>
-          ))}
-        </div>
-      )}
-    </PageFrame>
-  );
-}
-
-// --- /results, /settings, 404 ------------------------------------------------------
-
-export function ResultsPage() {
-  useTitle("Results");
-  return (
-    <PageFrame title="Results" intro="Waterfall vs Agile, per benchmark and averaged.">
-      <div className="rounded-lg border border-dashed p-10 text-center text-muted-foreground">
-        Charts and CSV export arrive with the experiment runner (Milestone 7) and the Results page (Milestone 8).
-      </div>
-    </PageFrame>
-  );
-}
+// --- /settings, 404 ------------------------------------------------------
 
 export function SettingsPage() {
   useTitle("Settings");
@@ -170,6 +109,22 @@ export function SettingsPage() {
     }
   });
   useEffect(() => void loadSettings(true).then(setSettings), []);
+  const [music, setMusic] = useState(() => {
+    try {
+      return localStorage.getItem("aceternal.music") ?? "on";
+    } catch {
+      return "on";
+    }
+  });
+  const setMusicPref = (v: string) => {
+    setMusic(v);
+    try {
+      localStorage.setItem("aceternal.music", v);
+    } catch {
+      /* per-browser preference only */
+    }
+    window.dispatchEvent(new Event("aceternal:music"));
+  };
   const setQuality = (v: string) => {
     setGraphics(v);
     try {
@@ -199,6 +154,17 @@ export function SettingsPage() {
             <SelectContent>
               <SelectItem value="high">High</SelectItem>
               <SelectItem value="low">Low</SelectItem>
+            </SelectContent>
+          </Select>,
+        )}
+        {row(
+          "Music",
+          "Speakers in the office dance while Spotify plays on this PC (only playing / paused is read, never the song).",
+          <Select value={music} onValueChange={setMusicPref}>
+            <SelectTrigger className="w-28 shadow-none" aria-label="Music in the office"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="on">On</SelectItem>
+              <SelectItem value="off">Off</SelectItem>
             </SelectContent>
           </Select>,
         )}

@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, Outlet, useNavigate } from "react-router";
+import { Link, Outlet } from "react-router";
 import { ArrowLeft, ArrowRight, Cpu, Sparkles } from "lucide-react";
-import { saveEngine } from "@/app/settings";
 import { useTitle } from "@/app/useTitle";
 import { CodeBox } from "@/components/CodeBox";
 
@@ -62,18 +61,6 @@ export function SetupLayout() {
   );
 }
 
-export function SkipLink() {
-  const navigate = useNavigate();
-  return (
-    <button
-      className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-      onClick={() => void saveEngine("demo").then(() => navigate("/runs"))}
-    >
-      Skip for now (demo mode: fake runs and replays only)
-    </button>
-  );
-}
-
 export function BackLink() {
   return (
     <Link to="/setup" className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
@@ -122,9 +109,6 @@ export function ChooseEngine() {
           body="Runs free AI models on your own PC. No account needed."
           note="Needs a few GB of disk and RAM"
         />
-      </div>
-      <div className="mt-8 text-center">
-        <SkipLink />
       </div>
     </div>
   );

@@ -7,7 +7,7 @@ import { CodeBox } from "@/components/CodeBox";
 import { Button } from "@/components/ui/button";
 import { NextDotFillButton } from "@/components/microkit/next-dot-fill-button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { BackLink, InstallSteps, OS_NAME, SkipLink, useSetupInfo, type SetupInfo } from "./SetupPages";
+import { BackLink, InstallSteps, OS_NAME, useSetupInfo, type SetupInfo } from "./SetupPages";
 import { Step } from "./Step";
 import { getJson, useCheck, type CheckResult } from "./useCheck";
 
@@ -267,9 +267,6 @@ export function OllamaChecklist() {
         >
           <RotateCw /> Re-check all
         </Button>
-        <span className="ml-auto">
-          <SkipLink />
-        </span>
       </div>
     </div>
   );

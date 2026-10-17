@@ -32,7 +32,7 @@ def get_setup_env() -> checks.SetupEnv:
 
 class SettingsView(BaseModel):
     configured: bool
-    engine: Literal["claude", "ollama", "demo"] | None
+    engine: Literal["claude", "ollama"] | None
     ollama_model: str | None
     claude_model: str
 

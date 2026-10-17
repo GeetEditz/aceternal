@@ -6,6 +6,7 @@ import { useOffice } from "../officeStore";
 import { DESK, DESK_MODEL_Z, item, toLocalX } from "./deskLayout";
 import { Kenney } from "./Kenney";
 import { Monitor } from "./Monitor";
+import { MusicSpeaker, useMusicPlaying } from "./MusicSpeaker";
 import { palette2, type PaletteKey } from "./palette2";
 import { Person } from "./Person";
 import { boardWithNotes, codeScreen, poster, sky, woodFloor } from "./textures";
@@ -281,7 +282,7 @@ function Lounge() {
 }
 
 function Decor() {
-  const p = palette2();
+  const playing = useMusicPlaying();
   const posters = useMemo(() => [poster(0), poster(1), poster(2)], []);
   return (
     <group>
@@ -301,7 +302,9 @@ function Decor() {
       <Kenney name="bookcaseOpen" position={[-HW + 0.3, 0, 1.4]} rotation={Math.PI / 2} />
       <Kenney name="coatRackStanding" position={[-HW + 0.4, 0, DOOR.inside[1] - 1.1]} />
       <Kenney name="trashcan" position={[2.6, 0, -HD + 0.35]} scale={0.6} />
-      <Kenney name="speaker" position={[HW - 0.3, 0, -HD + 0.3]} colors={{ wood: p.woodDark }} />
+      {/* A pair of speakers: they dance while Spotify plays on this PC. */}
+      <MusicSpeaker position={[HW - 0.35, 0, -HD + 0.35]} rotation={-Math.PI / 4} playing={playing} seed={0} />
+      <MusicSpeaker position={[LOUNGE.sofa.at[0] - 2.05, 0, LOUNGE.sofa.at[1] + 0.05]} rotation={Math.PI} playing={playing} seed={3} />
     </group>
   );
 }

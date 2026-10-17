@@ -13,8 +13,7 @@ ENGINE_KEY = "engine"
 
 
 class EngineSetting(BaseModel):
-    # "demo" = the user skipped setup: fake runs and replays only.
-    engine: Literal["claude", "ollama", "demo"]
+    engine: Literal["claude", "ollama"]
     ollama_model: str | None = None
 
 
@@ -35,4 +34,7 @@ def set_setting(key: str, value: Any) -> None:
 
 def get_engine_setting() -> EngineSetting | None:
     raw = get_setting(ENGINE_KEY)
-    return EngineSetting.model_validate(raw) if raw else None
+    # An old "demo" choice (removed) counts as not set up: setup runs again.
+    if not raw or raw.get("engine") not in ("claude", "ollama"):
+        return None
+    return EngineSetting.model_validate(raw)
