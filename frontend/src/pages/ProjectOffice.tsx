@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, NavLink, Outlet, useNavigate, useOutletContext, useParams } from "react-router";
+import { Link, Outlet, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
 import { PanelRight, Plus } from "lucide-react";
 import type { Agent, Project } from "@/build/api";
 import { sessionLines } from "@/build/session";
 import { loadSettings, rememberProject } from "@/app/settings";
 import { useTitle } from "@/app/useTitle";
 import { Button } from "@/components/ui/button";
+import { SlidingUnderlineTabs } from "@/components/microkit/sliding-underline-tabs";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { OfficeCanvas } from "@/office/OfficeCanvas";
@@ -86,29 +87,13 @@ export function ProjectOffice() {
   }
   if (!project || !runId) return <div className="flex h-full items-center justify-center text-muted-foreground">Loading project…</div>;
 
-  const tab = (to: string, label: string, end = false) => (
-    <NavLink
-      to={to}
-      end={end}
-      className={({ isActive }) =>
-        cn("border-b-2 border-transparent px-1 py-2.5 text-muted-foreground transition-colors hover:text-foreground",
-           isActive && "border-foreground text-foreground")
-      }
-    >
-      {label}
-    </NavLink>
-  );
 
   return (
     <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-10 shrink-0 items-center gap-4 border-b px-4">
           <span className="font-medium">{project.name}</span>
-          <nav className="flex items-center gap-4">
-            {tab(`/projects/${project.id}`, "Office", true)}
-            {tab(`/projects/${project.id}/tasks`, "Tasks")}
-            {tab(`/projects/${project.id}/code`, "Code")}
-          </nav>
+          <ProjectTabs projectId={project.id} />
           <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={() => setFeed(!feed)} aria-label="Toggle live feed">
             <PanelRight />
           </Button>
@@ -172,6 +157,31 @@ export function ProjectOffice() {
       />
       <Outlet context={{ project, agents: b.agents, events } satisfies OfficeContext} />
     </div>
+  );
+}
+
+const TABS = [
+  { key: "", label: "Office" },
+  { key: "tasks", label: "Tasks" },
+  { key: "code", label: "Code" },
+];
+
+function ProjectTabs({ projectId }: { projectId: string }) {
+  const { pathname } = useLocation();
+  const sub = pathname.split("/")[3] ?? "";
+  const active = Math.max(0, TABS.findIndex((t) => t.key === (sub === "agents" ? "" : sub)));
+  return (
+    <SlidingUnderlineTabs
+      label="Project views"
+      className="w-56 self-end"
+      tabs={TABS}
+      active={active}
+      renderTab={(t, i, className) => (
+        <Link key={t.key} to={`/projects/${projectId}${t.key ? `/${t.key}` : ""}`} role="tab" aria-selected={i === active} className={className}>
+          {t.label}
+        </Link>
+      )}
+    />
   );
 }
 

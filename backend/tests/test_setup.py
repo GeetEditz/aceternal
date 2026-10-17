@@ -177,3 +177,13 @@ def test_spa_fallback_serves_index_for_deep_links(client: TestClient, tmp_path: 
     assert client.get("/api/nope").status_code == 404
     assert client.get("/api/health").json()["status"] == "ok"
     assert "<title>app</title>" in client.get("/../../etc/passwd").text  # no path escape, just the app
+
+
+def test_muse_glimmer_is_recommended_with_per_os_tag(monkeypatch: pytest.MonkeyPatch) -> None:
+    win = {m["name"]: m for m in checks.recommended_models("windows")}
+    mac = {m["name"]: m for m in checks.recommended_models("macos")}
+    assert "muse-glimmer" in win and "tools" in win["muse-glimmer"]["badges"]
+    assert win["muse-glimmer"]["min_ollama"] == "0.32.7"
+    assert "muse-glimmer:30b-mlx" in mac and "muse-glimmer" not in mac
+    assert "mac_name" not in win["muse-glimmer"]
+    assert list(win)[0] == "muse-glimmer" and list(win)[-1] == "qwen2.5-coder:7b"

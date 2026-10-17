@@ -6,6 +6,13 @@ Every third-party asset in this repository, with its source and licence.
 |---|---|---|---|
 | HDRI "Studio Small 09" (1k) | `frontend/public/assets/hdri/studio.hdr` | Poly Haven, https://polyhaven.com/a/studio_small_09 | CC0 1.0 |
 
+UI code adapted from component collections (copied into `frontend/src/components/`, then restyled):
+
+| Component | Path | Source | Licence |
+|---|---|---|---|
+| Sliding Underline Tabs, Next Dot Fill Button, Focus Input, Spotlight Indicator | `frontend/src/components/microkit/` | MicroKit UI, https://microkit.co (github.com/henriquegpb/microkit) | MIT |
+| Create New, Hold to Delete | `frontend/src/components/atomixui/` | atomix/ui, https://atomixui.mihircodes.in | No licence stated on the site; used at the project owner's request. Contact: mihirraj444@gmail.com |
+
 Local-only assets (git-ignored, not redistributed):
 
 | Asset | Where it goes | Source | Licence |

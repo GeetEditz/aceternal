@@ -17,7 +17,7 @@ export interface SetupInfo {
   claude_login: InstallStep;
   ollama_install: InstallStep[];
   ollama_min_version: string;
-  recommended_models: { name: string; size: string; ram: string; context: string; note: string }[];
+  recommended_models: { name: string; size: string; ram: string; context: string; note: string; badges?: string[]; min_ollama?: string }[];
 }
 
 let infoCache: Promise<SetupInfo> | null = null;

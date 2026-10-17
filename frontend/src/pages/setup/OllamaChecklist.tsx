@@ -5,6 +5,7 @@ import { loadSettings, saveEngine } from "@/app/settings";
 import { useTitle } from "@/app/useTitle";
 import { CodeBox } from "@/components/CodeBox";
 import { Button } from "@/components/ui/button";
+import { NextDotFillButton } from "@/components/microkit/next-dot-fill-button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { BackLink, InstallSteps, OS_NAME, SkipLink, useSetupInfo, type SetupInfo } from "./SetupPages";
 import { Step } from "./Step";
@@ -22,6 +23,14 @@ interface PullState {
 }
 
 const gb = (bytes: number | null) => (bytes ? `${(bytes / 1e9).toFixed(1)} GB` : "");
+
+function versionAtLeast(version: string | undefined, min: string | undefined): boolean {
+  if (!min) return true;
+  const parse = (v: string) => (v.match(/\d+/g) ?? []).slice(0, 3).map(Number);
+  const [a, b] = [parse(version ?? "0"), parse(min)];
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  return true;
+}
 
 /** Pull a model through the backend (Ollama /api/pull), reporting streamed progress. */
 async function pullModel(model: string, onProgress: (p: PullState) => void): Promise<void> {
@@ -50,7 +59,19 @@ async function pullModel(model: string, onProgress: (p: PullState) => void): Pro
   }
 }
 
-function RecommendedModels({ info, onPulled }: { info: SetupInfo; onPulled: () => void }) {
+function RecommendedModels({
+  info,
+  onPulled,
+  ollamaVersion,
+  have = [],
+  intro = "No models yet. Download one of these coding models (sizes are download sizes):",
+}: {
+  info: SetupInfo;
+  onPulled: () => void;
+  ollamaVersion?: string;
+  have?: string[];
+  intro?: string;
+}) {
   const [pulls, setPulls] = useState<Record<string, PullState>>({});
   const start = (name: string) => {
     setPulls((p) => ({ ...p, [name]: { status: "starting", percent: 0 } }));
@@ -60,10 +81,11 @@ function RecommendedModels({ info, onPulled }: { info: SetupInfo; onPulled: () =
   };
   return (
     <div className="grid gap-3">
-      <p>No models yet. Download one of these coding models (sizes are download sizes):</p>
-      {info.recommended_models.map((m) => {
+      <p>{intro}</p>
+      {info.recommended_models.filter((m) => !have.includes(m.name) && !have.includes(`${m.name}:latest`)).map((m) => {
         const pull = pulls[m.name];
         const busy = pull && !pull.done && !pull.error;
+        const supported = versionAtLeast(ollamaVersion, m.min_ollama);
         return (
           <div key={m.name} className="grid gap-2 rounded-lg border p-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -71,9 +93,23 @@ function RecommendedModels({ info, onPulled }: { info: SetupInfo; onPulled: () =
               <span className="text-xs text-muted-foreground">
                 {m.size} · {m.ram} · {m.context} context
               </span>
-              <Button size="sm" className="ml-auto" disabled={busy || pull?.done} onClick={() => start(m.name)}>
-                <Download /> {pull?.done ? "Downloaded" : busy ? "Downloading…" : "Download"}
-              </Button>
+              {m.badges?.map((b) => (
+                <span key={b} className="rounded-sm border px-1.5 text-[11px] text-muted-foreground">{b}</span>
+              ))}
+              {supported ? (
+                <Button size="sm" className="ml-auto" disabled={busy || pull?.done} onClick={() => start(m.name)}>
+                  <Download /> {pull?.done ? "Downloaded" : busy ? "Downloading…" : "Download"}
+                </Button>
+              ) : (
+                <a
+                  href="https://ollama.com/download"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ml-auto text-xs text-status-tool underline-offset-4 hover:underline"
+                >
+                  Needs Ollama {m.min_ollama}+ (you have {ollamaVersion}): update Ollama ↗
+                </a>
+              )}
             </div>
             <p className="text-xs text-muted-foreground">{m.note}</p>
             {pull && !pull.done && (
@@ -89,7 +125,10 @@ function RecommendedModels({ info, onPulled }: { info: SetupInfo; onPulled: () =
                 </span>
               </div>
             )}
-            <CodeBox label="or in a terminal" command={`ollama pull ${m.name}`} />
+            <div className="grid gap-2 sm:grid-cols-2">
+              <CodeBox label="or in a terminal (download only)" command={`ollama pull ${m.name}`} />
+              <CodeBox label="or download and try it" command={`ollama run ${m.name}`} />
+            </div>
           </div>
         );
       })}
@@ -162,6 +201,7 @@ export function OllamaChecklist() {
         </Step>
         <Step n={3} title="A model downloaded" status={models.status} detail={models.result?.detail} onRecheck={models.run} alwaysOpen>
           {models.ok ? (
+            <div className="grid gap-4">
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-muted-foreground">Default model</span>
               <Select value={model ?? undefined} onValueChange={setModel}>
@@ -178,8 +218,27 @@ export function OllamaChecklist() {
                 </SelectContent>
               </Select>
             </div>
+            {info && (
+              <details className="group rounded-lg border px-3 py-2">
+                <summary className="cursor-pointer text-muted-foreground select-none hover:text-foreground">
+                  Download another model (e.g. Muse Glimmer)
+                </summary>
+                <div className="pt-3">
+                  <RecommendedModels
+                    info={info}
+                    onPulled={() => void models.run()}
+                    ollamaVersion={ollama.result?.version as string | undefined}
+                    have={available.map((m) => m.name)}
+                    intro="Recommended for Claude Code agents:"
+                  />
+                </div>
+              </details>
+            )}
+            </div>
           ) : (
-            info && <RecommendedModels info={info} onPulled={() => void models.run()} />
+            info && (
+              <RecommendedModels info={info} onPulled={() => void models.run()} ollamaVersion={ollama.result?.version as string | undefined} />
+            )
           )}
         </Step>
         <Step
@@ -194,9 +253,9 @@ export function OllamaChecklist() {
       </ol>
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
-        <Button disabled={!allOk} onClick={() => void saveEngine("ollama", model).then(() => navigate("/"))}>
+        <NextDotFillButton disabled={!allOk} onClick={() => void saveEngine("ollama", model).then(() => navigate("/"))}>
           Continue to office
-        </Button>
+        </NextDotFillButton>
         <Button
           variant="outline"
           onClick={() => {

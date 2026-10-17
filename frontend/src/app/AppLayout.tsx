@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router";
+import { Link, NavLink, Outlet, useNavigate, useParams } from "react-router";
 import { FolderOpen, FolderPlus, PanelLeft } from "lucide-react";
+import { CreateNew } from "@/components/atomixui/create-new";
+import { SpotlightList } from "@/components/microkit/spotlight-indicator";
 import type { Project } from "@/build/api";
 import { statusColor } from "@/agentColors";
 import { Button } from "@/components/ui/button";
@@ -25,7 +27,8 @@ const NAV = [
  */
 export function AppLayout() {
   const navigate = useNavigate();
-  const { projects, project, health, error, loadProjects, loadHealth, setError } = useBuildStore();
+  const { projects, health, error, loadProjects, loadHealth, setError } = useBuildStore();
+  const { projectId } = useParams();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [sidebar, setSidebar] = useState(() => !isNarrow());
   const [dialog, setDialog] = useState<"new" | "open" | null>(null);
@@ -101,29 +104,32 @@ export function AppLayout() {
               ))}
             </nav>
             <h3 className="mb-1.5 px-2 text-xs font-medium text-muted-foreground">Projects</h3>
-            {projects.map((p) => (
-              <NavLink
-                key={p.id}
-                to={`/projects/${p.id}`}
-                onClick={() => isNarrow() && setSidebar(false)}
-                title={p.path}
-                className={({ isActive }) =>
-                  cn(
-                    "truncate rounded-md px-2 py-1.5 transition-colors hover:bg-surface-subtle",
-                    (isActive || p.id === project?.id) && "bg-surface-subtle font-medium",
-                  )
-                }
-              >
-                {p.name}
-              </NavLink>
-            ))}
-            <div className="mt-2 flex gap-1.5">
-              <Button variant="outline" size="sm" onClick={() => setDialog("new")}>
-                <FolderPlus /> New
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setDialog("open")}>
-                <FolderOpen /> Open
-              </Button>
+            <SpotlightList
+              items={projects}
+              activeIndex={projects.findIndex((p) => p.id === projectId)}
+              getKey={(p) => p.id}
+              renderItem={(p, active) => (
+                <Link
+                  to={`/projects/${p.id}`}
+                  onClick={() => isNarrow() && setSidebar(false)}
+                  title={p.path}
+                  className={cn(
+                    "block truncate rounded-md px-3 py-1.5 transition-colors hover:bg-surface-subtle",
+                    active ? "font-medium text-foreground" : "text-muted-foreground",
+                  )}
+                >
+                  {p.name}
+                </Link>
+              )}
+            />
+            <div className="mt-3">
+              <CreateNew
+                label="New project"
+                actions={[
+                  { icon: FolderPlus, label: "New folder", onSelect: () => setDialog("new") },
+                  { icon: FolderOpen, label: "Open folder", onSelect: () => setDialog("open") },
+                ]}
+              />
             </div>
           </div>
         </aside>

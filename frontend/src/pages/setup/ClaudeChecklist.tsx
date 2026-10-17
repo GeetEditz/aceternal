@@ -4,6 +4,7 @@ import { saveEngine } from "@/app/settings";
 import { useTitle } from "@/app/useTitle";
 import { CodeBox } from "@/components/CodeBox";
 import { Button } from "@/components/ui/button";
+import { NextDotFillButton } from "@/components/microkit/next-dot-fill-button";
 import { BackLink, InstallSteps, OS_NAME, SkipLink, useSetupInfo } from "./SetupPages";
 import { Step } from "./Step";
 import { getJson, useCheck, type CheckResult } from "./useCheck";
@@ -58,9 +59,9 @@ export function ClaudeChecklist() {
       </ol>
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
-        <Button disabled={!allOk} onClick={() => void saveEngine("claude").then(() => navigate("/"))}>
+        <NextDotFillButton disabled={!allOk} onClick={() => void saveEngine("claude").then(() => navigate("/"))}>
           Continue to office
-        </Button>
+        </NextDotFillButton>
         <Button
           variant="outline"
           onClick={() => {

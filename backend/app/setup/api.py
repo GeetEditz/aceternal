@@ -62,7 +62,7 @@ def setup_info() -> dict[str, Any]:
         "claude_login": checks.CLAUDE_LOGIN,
         "ollama_install": checks.OLLAMA_INSTALL[os_name],
         "ollama_min_version": get_settings().ollama_min_version,
-        "recommended_models": checks.RECOMMENDED_MODELS,
+        "recommended_models": checks.recommended_models(os_name),
     }
 
 

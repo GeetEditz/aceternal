@@ -1,5 +1,5 @@
-import { Plus, TerminalSquare, UserMinus } from "lucide-react";
-import { api, type Agent } from "@/build/api";
+import { Plus, TerminalSquare } from "lucide-react";
+import type { Agent } from "@/build/api";
 import { roleLabel } from "@/build/format";
 import { currentActivity, isWorking, sessionLines } from "@/build/session";
 import { roleColor, statusColor } from "@/agentColors";
@@ -59,17 +59,6 @@ export function TeamStrip({
             <div className="absolute top-1 right-1 hidden gap-0.5 rounded-md bg-background group-hover:flex">
               <Button variant="ghost" size="icon-xs" aria-label="Session view" onClick={(e) => { e.stopPropagation(); onSession(a.id); }}>
                 <TerminalSquare />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Fire ${a.name}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (window.confirm(`Fire ${a.name}? Their session history is kept.`)) void api.fire(a.id);
-                }}
-              >
-                <UserMinus />
               </Button>
             </div>
           </div>

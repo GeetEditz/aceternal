@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { FocusField } from "@/components/microkit/focus-input";
 
 interface DialogProps {
   open: boolean;
@@ -60,19 +60,15 @@ export function NewProjectDialog({ open, onOpenChange, onDone }: DialogProps) {
             void submit();
           }}
         >
-          <div className="grid gap-1.5">
-            <Label htmlFor="np-name">Name</Label>
-            <Input id="np-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="todo-app" />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="np-parent">Parent folder (optional)</Label>
-            <Input
-              id="np-parent"
-              value={parent}
-              onChange={(e) => setParent(e.target.value)}
-              placeholder="Default: ~/AceternalProjects"
-            />
-          </div>
+          <FocusField id="np-name" label="Name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="todo-app" />
+          <FocusField
+            id="np-parent"
+            label="Parent folder (optional)"
+            value={parent}
+            onChange={(e) => setParent(e.target.value)}
+            placeholder="Default: ~/AceternalProjects"
+            className="font-mono text-xs"
+          />
           {error && <p className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button type="submit" disabled={!name.trim() || busy}>

@@ -4,6 +4,8 @@ import { roleColor, statusColor } from "@/agentColors";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { SessionView } from "./SessionView";
 import { roleLabel } from "@/build/format";
+import { api } from "@/build/api";
+import { HoldToDelete } from "@/components/atomixui/hold-to-delete";
 
 /** Agent Drawer: who the agent is, what it is doing, and its full live session. */
 export function AgentDrawer({
@@ -45,6 +47,16 @@ export function AgentDrawer({
               <span className="font-mono">session {agent.session_id.slice(0, 8)}</span>
             </div>
           </SheetDescription>
+          <div className="mt-2">
+            <HoldToDelete
+              size="sm"
+              label={`Hold to fire ${agent.name}`}
+              deletedLabel="Fired"
+              onDelete={() => {
+                void api.fire(agent.id).then(() => onOpenChange(false));
+              }}
+            />
+          </div>
           {files.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {files.map((f) => (

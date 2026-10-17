@@ -75,14 +75,34 @@ OLLAMA_INSTALL: dict[OS, list[dict[str, str]]] = {
 # Verified on ollama.com/library (2026-10). Sizes are download sizes; RAM is a rough guide.
 # Ollama's Claude Code guide asks for a 64k+ context window, so models are listed
 # best-fit first; qwen2.5-coder (32K max) is kept only as a small-machine fallback.
-RECOMMENDED_MODELS = [
+# Sizes/contexts verified on ollama.com/library (2026-10).
+RECOMMENDED_MODELS: list[dict[str, Any]] = [
+    {"name": "muse-glimmer", "size": "18 GB", "ram": "24 GB VRAM or 32 GB+ unified memory", "context": "128K",
+     "note": "Meta's open agent model (Apache 2.0): tuned for tool use and long tasks; Ollama lists Claude Code support.",
+     "badges": ["tools", "thinking", "vision"],
+     # Not stated on ollama.com ("latest release"); 0.32.7 is the reported first version.
+     "min_ollama": "0.32.7",
+     "mac_name": "muse-glimmer:30b-mlx", "mac_size": "19 GB"},
     {"name": "gpt-oss:20b", "size": "14 GB", "ram": "16 GB+ RAM", "context": "128K",
-     "note": "Recommended: enough context for Claude Code, good balance of quality and speed."},
+     "note": "Enough context for Claude Code, good balance of quality and speed.", "badges": ["tools", "thinking"]},
     {"name": "qwen3-coder:30b", "size": "19 GB", "ram": "24-32 GB RAM or a strong GPU", "context": "256K",
-     "note": "Strongest local coder; needs a powerful machine."},
+     "note": "Strong local coder; needs a powerful machine.", "badges": ["tools"]},
     {"name": "qwen2.5-coder:7b", "size": "4.7 GB", "ram": "8 GB+ RAM", "context": "32K",
-     "note": "Small machines only: below the 64K context Claude Code needs, so turns may be very slow or time out."},
+     "note": "Small machines only: below the 64K context Claude Code needs, so turns may be very slow or time out.",
+     "badges": ["tools"]},
 ]
+
+
+def recommended_models(os_name: OS) -> list[dict[str, Any]]:
+    """Per-OS tags: on Apple Silicon Muse Glimmer runs fastest on Ollama's MLX engine."""
+    out = []
+    for m in RECOMMENDED_MODELS:
+        item = {k: v for k, v in m.items() if k not in ("mac_name", "mac_size")}
+        if os_name == "macos" and "mac_name" in m:
+            item["name"], item["size"] = m["mac_name"], m["mac_size"]
+            item["note"] += " Uses Ollama's MLX engine on Apple Silicon."
+        out.append(item)
+    return out
 
 
 def parse_version(text: str) -> tuple[int, ...] | None:
