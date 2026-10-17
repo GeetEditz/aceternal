@@ -234,20 +234,20 @@ Define in `backend/app/events.py` (Pydantic) and mirror exactly in `frontend/src
 |---|---|---|
 | `run_started` | task, mode | Scene loads (Tower or Studio) |
 | `agent_status` | agent, status: idle / thinking / tool / blocked / done | Desk lamp colour + character animation |
-| `agent_message` | from, to, summary, full_text | Speech bubble; document carried or dropped to recipient |
+| `agent_message` | from, to (an agent, `team` or `manager`), summary, full_text | Speech bubble; document carried or dropped to recipient |
 | `phase_changed` | phase name | Tower: highlight active floor |
 | `sprint_started` / `sprint_ended` | sprint number, backlog items | Studio: stand-up huddle, day/night cycle, sprint clock |
 | `standup` | per-agent one-line update | Speech bubbles in the stand-up circle |
-| `backlog_updated` | items with status | Sticky notes move on sprint board |
+| `backlog_updated` | items: id, title, status (todo / doing / done), priority | Sticky notes move on sprint board |
 | `tool_call` / `tool_result` | agent, tool, args summary, result summary | Character walks to the equipment (test machine / filing cabinet / quality scanner) |
-| `file_changed` | path, agent, commit, diff stats | Paper flies to the shared repository shelf |
+| `file_changed` | path, agent, commit, additions, deletions | Paper flies to the shared repository shelf |
 | `tests_result` | passed, failed, coverage | Scoreboard update |
 | `bug_found` | id, description, test name | A glowing bug creature crawls out of the Developer's monitor |
 | `bug_fixed` | id | Bug pops into confetti |
 | `review_verdict` | approve/reject, reasons | Stamp animation on Reviewer's desk |
-| `approval_request` | action, reason | Agent walks to the Manager's glass door and knocks; approval dialog opens |
-| `metrics_update` | current metrics | Scoreboard/HUD |
-| `run_completed` | final metrics, outcome | Celebration or failure scene, link to results |
+| `approval_request` | agent, action, reason | Agent walks to the Manager's glass door and knocks; approval dialog opens |
+| `metrics_update` | metrics snapshot (all optional): tests_passed, tests_failed, coverage, quality_score, bugs_open, fix_rounds, sprint, llm_calls, elapsed_s | Scoreboard/HUD |
+| `run_completed` | final metrics snapshot (same fields), outcome: success / failed / stopped | Celebration or failure scene, link to results |
 
 ---
 
