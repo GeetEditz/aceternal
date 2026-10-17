@@ -4,6 +4,10 @@ Every third-party asset in this repository, with its source and licence.
 
 | Asset | Path | Author / source | Licence |
 |---|---|---|---|
+| Furniture Kit 2.0 (35 models, compressed) | `frontend/public/assets/office/furniture/` | Kenney, https://kenney.nl | CC0 1.0 |
+| Universal Base Characters [Standard] (bodies, hair) | `frontend/public/assets/office/characters/`, `.../hair/` | Quaternius, https://quaternius.itch.io/universal-base-characters | CC0 1.0 |
+| Modular Character Outfits - Fantasy [Standard] (peasant outfits) | `frontend/public/assets/office/characters/` | Quaternius, https://quaternius.itch.io/modular-character-outfits-fantasy | CC0 1.0 |
+| Universal Animation Library [Standard] (43 clips) | `frontend/public/assets/office/anim/` | Quaternius, https://quaternius.itch.io/universal-animation-library | CC0 1.0 |
 | HDRI "Studio Small 09" (1k) | `frontend/public/assets/hdri/studio.hdr` | Poly Haven, https://polyhaven.com/a/studio_small_09 | CC0 1.0 |
 
 UI code adapted from component collections (copied into `frontend/src/components/`, then restyled):

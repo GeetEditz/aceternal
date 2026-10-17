@@ -44,6 +44,34 @@
   --office-glass: #e4e4e7;
   --office-edge: #d4d4d8;
 
+  /* 3D office v2 (Section 9): warm, colourful, lived-in. Zones get their own pastel. */
+  --office-wood: #c8915e;          /* floor planks */
+  --office-wood-dark: #8a5a36;
+  --office-wood-light: #e3c49b;    /* furniture wood */
+  --office-ceiling-sky: #8ec5ff;   /* sky seen through the window */
+  --office-sky-low: #dff0ff;
+  --zone-desks: #f6e7d8;           /* warm peach walls */
+  --zone-board: #d8efe4;           /* mint: task board wall */
+  --zone-equipment: #e4ddf5;       /* lavender: test runner / scanner */
+  --zone-coffee: #f8dfc9;          /* apricot: coffee corner */
+  --zone-lounge: #f3d6de;          /* rose: lounge */
+  --zone-manager: #dceaf7;         /* light blue: manager's office */
+  --office-fabric: #5b7fb5;        /* chair and sofa fabric */
+  --office-fabric-warm: #d9774b;
+  --office-rug: #e6b85c;
+  --office-rug-2: #7fb8a4;
+  --office-plant: #4f9a5b;
+  --office-metal: #3a3f47;
+  --office-metal-light: #c9ced6;
+  --office-paper: #fffdf6;
+  --office-hair-1: #3b2a20;        /* dark brown */
+  --office-hair-2: #1d1a19;        /* black */
+  --office-hair-3: #c99a5b;        /* blonde */
+  --office-hair-4: #8e4a2c;        /* auburn */
+  --office-skin-1: #ffffff;        /* skin tone multipliers (texture x colour) */
+  --office-skin-2: #d9b8a0;
+  --office-skin-3: #9c7259;
+
   /* shadcn/ui semantic tokens mapped onto the palette */
   --card: var(--background);
   --card-foreground: var(--foreground);
