@@ -67,8 +67,8 @@ export function shirtMaterial(source: MeshStandardMaterial, signature: Color): M
           float sat = mx > 0.0 ? (mx - mn) / mx : 0.0;
           float lum = dot(c, vec3(0.299, 0.587, 0.114));
           // Thresholds in linear colour space: the cream shirt is light and only mildly saturated.
-          float mask = smoothstep(0.32, 0.45, lum) * (1.0 - smoothstep(0.34, 0.46, sat));
-          diffuseColor.rgb = mix(c, uShirt * (0.55 + 0.6 * lum), mask);
+          float mask = smoothstep(0.12, 0.22, lum) * (1.0 - smoothstep(0.45, 0.6, sat));
+          diffuseColor.rgb = mix(c, uShirt * (0.7 + 0.45 * lum), mask);
         }`,
       );
   };

@@ -299,9 +299,9 @@ Define in `backend/app/events.py` (Pydantic) and mirror exactly in `frontend/src
 
 ## 9. 3D office design
 
-General style: **white and minimalistic**. The 3D office looks like a **clean white architectural model (maquette)**: white and very light grey surfaces, soft daylight, soft contact shadows / ambient occlusion, isometric camera (orbit controls limited), no clutter. **The only strong colours are the agents' signature colours** (character, lamp, feed messages, charts) and status signals (thinking, tool, blocked, done), plus the bug creatures. Full design system in Section 9A.
+General style: **two worlds**. The **2D UI** (sidebar, top bar, panels, dialogs) is **white and minimalistic** (Section 9A). The **3D office** is **colourful, warm and lively**: a wooden floor, soft pastel walls per zone, a big window band with a bright sky, rugs, plants, bookshelves, a coffee corner and a lounge, desks with mugs, keyboards, notebooks and monitors showing code. **Realistic, rigged and animated people** work in it. Each agent's signature colour is on their shirt, desk lamp, name tag dot and feed messages.
 
-**Characters:** simple stylised figures (capsule body + sphere head + role accessory: Analyst clipboard, Architect hard hat, Developer headphones, Tester magnifying glass, Reviewer stamp). Animations: idle, walk, type, think (bubble with dots), celebrate, frustrated.
+**Characters:** realistic rigged GLB people (CC0: Quaternius Universal Base Characters + Modular Outfits + Universal Animation Library, one shared skeleton). Each agent gets a distinct, stable look from its id (body, hairstyle, hair colour, skin tone) and wears its **signature colour on its shirt**. Animations crossfade: sitting idle, sitting + typing, sitting + thinking (hand on chin), standing up, walking, sitting down, standing talking (gestures), using equipment, celebrating, frustrated (head in hands). Typing, thinking and frustrated are procedural layers on the sitting clip, since the free animation pack has none. Agents **sit on their chairs** facing their monitor, stand up before walking, walk around the desk ring (never through furniture) and sit back down. Name tags and speech bubbles float above heads. A v1 procedural figure set remains as a fallback if assets fail to load.
 
 **The Tower (Waterfall)**
 - 5 stacked floors, one agent per floor; Analyst at the top, Reviewer at the bottom.
@@ -338,29 +338,36 @@ General style: **white and minimalistic**. The 3D office looks like a **clean wh
 
 ---
 
-## 9A. Design system — white and minimalistic
+## 9A. Design system
 
+### 2D UI: white and minimalistic
 **Principles:** lots of whitespace, few elements per screen, no gradients, no heavy shadows, no neon, no dark backgrounds. Colour is used only to carry meaning (which agent, what status).
 
-**Colour tokens** (define once as CSS variables / Tailwind theme, use everywhere, including the 3D materials):
+**Colour tokens** (defined once as CSS variables / Tailwind theme in `frontend/src/index.css`, used everywhere, including the 3D materials):
 - Background `#FFFFFF`, surface `#FAFAFA`, subtle surface `#F4F4F5`
 - Border `#E4E4E7` (1px), text `#18181B`, secondary text `#71717A`
-- Accent (buttons, focus, links): one calm colour, e.g. `#2563EB`
-- Agent signature colours (soft but clear on white): Ace `#18181B`, Analyst `#2563EB`, Architect `#D97706`, Developer `#7C3AED`, Tester `#059669`, Reviewer `#DC2626`
+- Accent (buttons, focus, links): `#2563EB`
+- Agent signature colours: Ace `#18181B`, Analyst `#2563EB`, Architect `#D97706`, Developer `#7C3AED`, Tester `#059669`, Reviewer `#DC2626`
 - Status: thinking blue, tool amber, blocked red, done green (same hues as above)
 
-**Typography:** Inter (or the system UI font), 14px base, weights 400/500/600 only; JetBrains Mono for code and session views.
+**Typography:** Inter, 14px base, weights 400/500/600 only; JetBrains Mono for code and session views.
 
-**Components:** shadcn/ui restyled to the tokens: 8px radius, 1px borders, no drop shadows except a very soft one on dialogs and the floating Agent Drawer. Icons: Lucide, 1.5px stroke.
+**Components:** shadcn/ui restyled to the tokens (8px radius, 1px borders, a very soft shadow only on dialogs and the Agent Drawer), plus MicroKit (MIT) and atomix/ui microinteractions restyled to the same tokens. Icons: Lucide, 1.5px stroke.
 
-**Layout:** the 3D office takes most of the screen on a white canvas; panels (Live Feed, Agent Drawer, HUD, task board) are thin, white, separated by hairline borders, collapsible.
+**Layout:** the 3D office takes most of the screen; panels (Live Feed, Agent Drawer, team strip, input bar) are thin, white, separated by hairline borders, collapsible.
 
-**3D look:** white/off-white matte materials (no textures), slightly different greys to separate floors, walls and furniture; soft directional daylight + ambient light; contact shadows instead of hard shadows; characters are white/grey with **only their accessory and a ring/band in their signature colour**; desk lamps glow softly in the status colour; bug creatures are small and in the status red. Speech bubbles are white cards with a hairline border.
-
-**Motion:** subtle and quick (150–250 ms UI transitions, smooth eased 3D movement). Nothing bouncy except the bug-fixed confetti and the celebration.
+**Motion:** subtle and quick (150–250 ms UI transitions). Nothing bouncy except the bug-fixed confetti and the celebration.
 
 **Light theme only** for now.
 
+### 3D office: colourful and warm
+**Office tokens** (also in `index.css`): warm wood floor and furniture, zone pastels (desks peach, task board mint, equipment lavender, coffee apricot, lounge rose, Manager's office light blue), fabric, rug, plant, metal, sky, hair and skin tones.
+
+**Assets:** CC0 only, listed in `CREDITS.md` (Kenney Furniture Kit, Quaternius characters/outfits/animations, Poly Haven HDRI). GLBs are meshopt-compressed; furniture is reused per model; textures are procedural canvases (wood, code screens, whiteboard, posters, sky). Assets with restrictive licences stay local and git-ignored.
+
+**Rendering:** HDRI environment, warm window daylight with soft shadows, SSAO (N8AO) and subtle bloom on screens and lamps, ACES tone mapping. Desk lamps and monitor glow show agent status. Camera: close, slightly low perspective view; smooth zoom; clicking an agent (or opening its drawer) flies to their desk, double-click resets. A loading screen covers the first download.
+
+**Performance:** 60 fps on a normal laptop with up to 8 agents. The **Graphics: High / Low** setting turns post-processing and real-time shadows off (contact shadows instead).
 ---
 
 ## 10. Metrics and the experiment

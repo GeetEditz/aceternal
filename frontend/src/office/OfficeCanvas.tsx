@@ -1,11 +1,26 @@
-import { useEffect, useRef, useState } from "react";
+import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { ContactShadows, OrbitControls } from "@react-three/drei";
+import { CameraControls, ContactShadows, Environment, useProgress } from "@react-three/drei";
+import { Bloom, EffectComposer, N8AO, ToneMapping } from "@react-three/postprocessing";
+import { ToneMappingMode } from "postprocessing";
+import { ACESFilmicToneMapping, NoToneMapping, Vector3 } from "three";
 import { useRunStore } from "@/store/runStore";
 import { ROOM } from "./layout";
-import { officeMaterials } from "./materials";
 import { createOfficeStore, OfficeStoreContext, useOffice } from "./officeStore";
 import { StudioScene } from "./StudioScene";
+import { palette2 } from "./v2/palette2";
+import { PositionsContext } from "./v2/Person";
+import { Studio2 } from "./v2/Studio2";
+
+export type Graphics = "high" | "low";
+
+export function readGraphics(): Graphics {
+  try {
+    return localStorage.getItem("aceternal.graphics") === "low" ? "low" : "high";
+  } catch {
+    return "high";
+  }
+}
 
 /** Feeds new events from the run's stream into the office model, once per frame. */
 function Driver({ runId }: { runId: string }) {
@@ -19,69 +34,197 @@ function Driver({ runId }: { runId: string }) {
   return null;
 }
 
-/** Fits the orthographic zoom to the viewport so the whole room is visible. */
-function FitZoom() {
-  const { camera, size } = useThree();
-  const fitted = useRef(0);
+// Slightly right of and behind the centre, so the window band and filing cabinets are in view.
+const HOME_TARGET = new Vector3(1.1, 0.6, -0.6);
+
+/**
+ * Camera: a close, slightly low view of the whole studio. Focusing an agent
+ * glides to their desk; an empty double-click glides home. Zoom is smoothed.
+ */
+function CameraRig({ focusId, positions, resetSignal }: { focusId: string | null; positions: Map<string, Vector3>; resetSignal: number }) {
+  const controls = useRef<CameraControls>(null);
+  // Subscribe to the size only: CameraControls `makeDefault` writes to the canvas
+  // state, and a whole-state subscription here would re-render in a loop.
+  const size = useThree((s) => s.size);
+  // Narrow canvases need to stand further back to see the whole room.
+  const distance = Math.max(15, (ROOM.width * 1.3) / Math.min(1.6, size.width / Math.max(1, size.height)));
+
+  const goHome = (smooth: boolean) => {
+    const dir = new Vector3(1, 0.78, 1).normalize().multiplyScalar(distance);
+    void controls.current?.setLookAt(dir.x, dir.y, dir.z, HOME_TARGET.x, HOME_TARGET.y, HOME_TARGET.z, smooth);
+  };
+
+  useEffect(() => goHome(false), [distance]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const zoom = Math.min(size.width / (ROOM.width * 1.25), size.height / (ROOM.depth * 1.05));
-    if (Math.abs(fitted.current - zoom) > 0.5) {
-      camera.zoom = zoom;
-      camera.updateProjectionMatrix();
-      fitted.current = zoom;
+    if (resetSignal) goHome(true);
+  }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!focusId) {
+      goHome(true);
+      return;
     }
-  }, [camera, size]);
-  return null;
+    // Wait a moment for the person to report their position.
+    const t = window.setTimeout(() => {
+      const p = positions.get(focusId);
+      if (!p) return;
+      const out = new Vector3(p.x, 0, p.z);
+      if (out.lengthSq() < 0.01) out.set(1, 0, 1);
+      out.normalize();
+      // Behind-and-above the person, looking over their shoulder at the desk.
+      const eye = new Vector3(p.x + out.x * 3.4 + 1.2, 2.9, p.z + out.z * 3.4 + 1.2);
+      void controls.current?.setLookAt(eye.x, eye.y, eye.z, p.x - out.x * 0.6, 1.0, p.z - out.z * 0.6, true);
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [focusId, positions]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <CameraControls
+      ref={controls}
+      makeDefault
+      smoothTime={0.45}
+      draggingSmoothTime={0.15}
+      minDistance={3}
+      maxDistance={34}
+      minPolarAngle={0.35}
+      maxPolarAngle={1.3}
+      dollyToCursor
+    />
+  );
+}
+
+/** If the v2 assets ever fail to load, show the v1 studio instead of a blank office. */
+class SceneBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.error("office v2 failed, falling back to v1", error);
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+/** Light loading screen while the office models download (first visit). */
+function LoadingOverlay() {
+  // Coarse selectors: dozens of models finish loading in a burst, and a full
+  // subscription would re-render on every one (React's update-depth limit).
+  const active = useProgress((s) => s.active);
+  const progress = useProgress((s) => Math.floor(s.progress / 10) * 10);
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    if (!active && progress >= 100) {
+      const t = window.setTimeout(() => setShown(false), 250);
+      return () => window.clearTimeout(t);
+    }
+    setShown(true);
+  }, [active, progress]);
+  if (!shown) return null;
+  return (
+    <div
+      className={
+        "pointer-events-none absolute inset-0 flex items-center justify-center bg-background transition-opacity duration-200 " +
+        (active || progress < 100 ? "opacity-100" : "opacity-0")
+      }
+    >
+      <div className="w-56 text-center">
+        <p className="text-sm font-medium">Setting up the office…</p>
+        <div className="mt-3 h-1 overflow-hidden rounded-full bg-surface-subtle">
+          <div className="h-full rounded-full bg-primary transition-[width] duration-200" style={{ width: `${Math.round(progress)}%` }} />
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">{Math.round(progress)}%</p>
+      </div>
+    </div>
+  );
 }
 
 /**
- * The 3D office: an isometric white architectural model with soft daylight
- * and contact shadows (Section 9A). It is driven only by the event stream.
+ * The 3D office (Section 9): a warm, colourful studio with realistic people,
+ * window daylight, soft shadows, SSAO and a little bloom on screens and lamps.
+ * Driven only by the event stream. Graphics "low" turns post-processing and
+ * shadows off for weaker laptops.
  */
 export function OfficeCanvas({
   runId,
   selectedId,
   onSelect,
+  focusId = null,
 }: {
   runId: string;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** Agent the camera should fly to (e.g. the open drawer's agent). */
+  focusId?: string | null;
 }) {
-  const palette = officeMaterials().palette;
+  const p = palette2();
   const [store] = useState(createOfficeStore);
+  const [positions] = useState(() => new Map<string, Vector3>());
+  const [graphics, setGraphics] = useState<Graphics>(readGraphics);
+  const [resetSignal, setResetSignal] = useState(0);
+  const high = graphics === "high";
+
+  useEffect(() => {
+    const onChange = () => setGraphics(readGraphics());
+    window.addEventListener("storage", onChange);
+    window.addEventListener("aceternal:graphics", onChange);
+    return () => {
+      window.removeEventListener("storage", onChange);
+      window.removeEventListener("aceternal:graphics", onChange);
+    };
+  }, []);
+
   return (
-    <Canvas
-      orthographic
-      flat
-      dpr={[1, 1.75]}
-      camera={{ position: [20, 18, 20], zoom: 30, near: 0.1, far: 200 }}
-      gl={{ antialias: true }}
-      onPointerMissed={() => document.body.style.removeProperty("cursor")}
-    >
-      {/* R3F v8 does not bridge outer React context into the canvas, so provide it inside. */}
-      <OfficeStoreContext.Provider value={store}>
-      <color attach="background" args={[palette.background]} />
-      <Driver runId={runId} />
-      <FitZoom />
-      {/* soft daylight: sky/ground fill + one gentle key light, no hard shadows */}
-      <hemisphereLight args={[palette.background, palette.wall, 1.6]} />
-      <ambientLight intensity={0.5} />
-      <directionalLight position={[-8, 14, 6]} intensity={1.1} />
-      <StudioScene selectedId={selectedId} onSelect={onSelect} />
-      <ContactShadows position={[0, 0.002, 0]} scale={[ROOM.width + 2, ROOM.depth + 2]} resolution={512} blur={2.6} far={2.2} opacity={0.32} frames={Infinity} />
-      <OrbitControls
-        makeDefault
-        enablePan={false}
-        target={[0, 0.6, 0]}
-        minPolarAngle={0.7}
-        maxPolarAngle={1.1}
-        minAzimuthAngle={Math.PI / 4 - 0.6}
-        maxAzimuthAngle={Math.PI / 4 + 0.6}
-        minZoom={12}
-        maxZoom={140}
-        enableDamping
-      />
-      </OfficeStoreContext.Provider>
-    </Canvas>
+    <div className="relative h-full w-full" onDoubleClick={() => setResetSignal((n) => n + 1)}>
+      <Canvas
+        key={graphics}
+        shadows={high ? "soft" : false}
+        dpr={high ? [1, 1.75] : 1}
+        camera={{ position: [12, 9, 12], fov: 34, near: 0.1, far: 200 }}
+        gl={{ antialias: !high, toneMapping: high ? NoToneMapping : ACESFilmicToneMapping, powerPreference: "high-performance" }}
+        onPointerMissed={() => document.body.style.removeProperty("cursor")}
+      >
+        {/* R3F v8 does not bridge outer React context into the canvas, so provide it inside. */}
+        <OfficeStoreContext.Provider value={store}>
+          <PositionsContext.Provider value={positions}>
+            <color attach="background" args={[p.paper]} />
+            <Driver runId={runId} />
+            <hemisphereLight args={[p.skyLow, p.wood, 0.55]} />
+            <directionalLight
+              position={[9, 13, -8]}
+              intensity={2.4}
+              color={p.coffee}
+              castShadow={high}
+              shadow-mapSize={[2048, 2048]}
+              shadow-bias={-0.0004}
+              shadow-normalBias={0.03}
+              shadow-camera-left={-12}
+              shadow-camera-right={12}
+              shadow-camera-top={12}
+              shadow-camera-bottom={-12}
+              shadow-camera-near={1}
+              shadow-camera-far={40}
+            />
+            <Suspense fallback={null}>
+              <Environment files="/assets/hdri/studio.hdr" environmentIntensity={0.6} />
+              <SceneBoundary fallback={<StudioScene selectedId={selectedId} onSelect={onSelect} />}>
+                <Studio2 selectedId={selectedId} onSelect={onSelect} />
+              </SceneBoundary>
+            </Suspense>
+            {!high && <ContactShadows position={[0, 0.003, 0]} scale={[ROOM.width, ROOM.depth]} resolution={512} blur={2.4} far={2} opacity={0.35} />}
+            <CameraRig focusId={focusId} positions={positions} resetSignal={resetSignal} />
+            {high && (
+              <EffectComposer multisampling={4}>
+                <N8AO aoRadius={0.55} intensity={2.2} distanceFalloff={0.6} quality="medium" halfRes />
+                <Bloom mipmapBlur luminanceThreshold={0.85} luminanceSmoothing={0.2} intensity={0.45} />
+                <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+              </EffectComposer>
+            )}
+          </PositionsContext.Provider>
+        </OfficeStoreContext.Provider>
+      </Canvas>
+      <LoadingOverlay />
+    </div>
   );
 }

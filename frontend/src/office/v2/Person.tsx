@@ -1,0 +1,259 @@
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Html } from "@react-three/drei";
+import { useFrame } from "@react-three/fiber";
+import { Vector3, type Group } from "three";
+import { BUBBLE_MS, MOOD_MS, type OfficeAgent } from "../model";
+import { DOOR, PROPS, route, seat, type Vec2 } from "../layout";
+import { useOffice } from "../officeStore";
+import { palette2 } from "./palette2";
+import { lookFor } from "./people";
+import { PersonFigure, type Overlay, type Pose } from "./PersonFigure";
+
+const WALK_SPEED = 1.35; // m/s, a relaxed office pace
+const TURN_RATE = 9;
+const DWELL_MS = 1600; // time spent at equipment (the "Interact" clip)
+const STAND_UP_MS = 950; // Sitting_Exit
+const SIT_DOWN_MS = 1250; // Sitting_Enter
+
+/** Where each person currently is, so the camera can fly to them. */
+export const PositionsContext = createContext<Map<string, Vector3> | null>(null);
+
+interface Target {
+  point: Vec2;
+  facing: number | null;
+  seated: boolean;
+  errand: boolean;
+  prop: string | null;
+}
+
+function targetFor(agent: OfficeAgent, slots: number): Target {
+  if (agent.spot.kind === "door") return { point: DOOR.outside, facing: null, seated: false, errand: false, prop: null };
+  if (agent.spot.kind === "prop") {
+    const p = PROPS[agent.spot.prop];
+    const facing = Math.atan2(p.at[0] - p.approach[0], p.at[1] - p.approach[1]);
+    return { point: p.approach, facing, seated: false, errand: true, prop: agent.spot.prop };
+  }
+  const s = seat(agent.seat, slots);
+  return { point: s.sit, facing: s.facing, seated: true, errand: false, prop: null };
+}
+
+function lerpAngle(a: number, b: number, t: number): number {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
+
+function useExpiry(deadline: number | null): void {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (deadline == null) return;
+    const ms = deadline - performance.now();
+    if (ms <= 0) return;
+    const t = window.setTimeout(() => tick((n) => n + 1), ms + 20);
+    return () => window.clearTimeout(t);
+  }, [deadline]);
+}
+
+type SitState = "standing" | "standingUp" | "sittingDown" | "seated";
+/** Poses with the head at seated height (name tag sits lower). */
+const SEATED = new Set<Pose>(["sit", "sitTalk", "sitDown"]);
+
+/**
+ * A realistic person in the office, driven by the office model: walks around
+ * the desk ring, stands up from and sits down on their chair, works at the
+ * equipment, talks in speech bubbles, celebrates and despairs.
+ */
+export function Person({
+  agent,
+  slots,
+  selected,
+  onSelect,
+}: {
+  agent: OfficeAgent;
+  slots: number;
+  selected: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const p = palette2();
+  const look = useMemo(() => lookFor(agent.ref.id), [agent.ref.id]);
+  const signature = p.agent[agent.ref.role];
+  const skinTone = [p.skin1, p.skin2, p.skin3][look.skin - 1]!;
+  const hairColor = [p.hair1, p.hair2, p.hair3, p.hair4][look.hairColor - 1]!;
+  const positions = useContext(PositionsContext);
+
+  const root = useRef<Group>(null);
+  const departed = useOffice((s) => s.departed);
+  const arrived = useOffice((s) => s.arrived);
+
+  const target = useMemo(() => targetFor(agent, slots), [agent, slots]);
+  const targetKey = `${target.point[0].toFixed(2)},${target.point[1].toFixed(2)}`;
+
+  const start: Vec2 = agent.presence === "entering" ? DOOR.outside : target.point;
+  const pos = useRef({ x: start[0], z: start[1] });
+  const path = useRef<Vec2[]>([]);
+  const heading = useRef(target.facing ?? 0);
+  const goal = useRef<Target>(target);
+  const errand = useRef(false);
+  const pending = useRef<Target | null>(null);
+  const dwellUntil = useRef(0);
+  const sit = useRef<SitState>(target.seated && agent.presence === "here" ? "seated" : "standing");
+  const sitUntil = useRef(0);
+  const statusSince = useRef(performance.now());
+  useEffect(() => void (statusSince.current = performance.now()), [agent.status]);
+
+  // Pose is chosen in the frame loop; only changes re-render the figure.
+  const [pose, setPose] = useState<Pose>(sit.current === "seated" ? "sit" : "idle");
+  const [overlay, setOverlay] = useState<Overlay>("none");
+  const poseRef = useRef(pose);
+  const overlayRef = useRef(overlay);
+  const apply = (nextPose: Pose, nextOverlay: Overlay) => {
+    if (nextPose !== poseRef.current) setPose((poseRef.current = nextPose));
+    if (nextOverlay !== overlayRef.current) setOverlay((overlayRef.current = nextOverlay));
+  };
+
+  const walkTo = (t: Target) => {
+    goal.current = t;
+    const from: Vec2 = [pos.current.x, pos.current.z];
+    const dist = Math.hypot(from[0] - t.point[0], from[1] - t.point[1]);
+    errand.current = t.errand && dist >= 0.05;
+    if (dist < 0.05) path.current = [];
+    else if (agent.presence === "entering" && dist > 1) path.current = [DOOR.inside, ...route(DOOR.inside, t.point, slots)];
+    else if (agent.presence === "leaving") path.current = [...route(from, DOOR.inside, slots), DOOR.outside];
+    else path.current = dist < 1.2 ? [t.point] : route(from, t.point, slots);
+  };
+
+  useEffect(() => {
+    const busy = errand.current || performance.now() < dwellUntil.current;
+    if (busy && agent.presence === "here") pending.current = target;
+    else {
+      pending.current = null;
+      walkTo(target);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetKey, agent.presence, slots]);
+
+  const bubbleVisible = agent.bubble != null && performance.now() - agent.bubble.at < BUBBLE_MS;
+  useExpiry(agent.bubble ? agent.bubble.at + BUBBLE_MS : null);
+
+  useFrame((_, delta) => {
+    const g = root.current;
+    if (!g) return;
+    const dt = Math.min(delta, 0.05);
+    const now = performance.now();
+    const moodAge = now - agent.moodAt;
+    const celebrating = agent.mood === "celebrate" && moodAge < MOOD_MS;
+    const frustrated = agent.mood === "frustrated" && moodAge < MOOD_MS;
+
+    // --- chair transitions: stand up before walking, sit down on arrival -----
+    const wantsToMove = path.current.length > 0 || (celebrating && sit.current === "seated");
+    if (wantsToMove && (sit.current === "seated" || sit.current === "sittingDown")) {
+      sit.current = "standingUp";
+      sitUntil.current = now + STAND_UP_MS;
+    }
+    if (sit.current === "standingUp" && now >= sitUntil.current) sit.current = "standing";
+    if (sit.current === "sittingDown" && now >= sitUntil.current) sit.current = "seated";
+
+    // --- walk along the path (only once standing) ------------------------------
+    let moving = false;
+    const next = path.current[0];
+    if (next && sit.current === "standing") {
+      const dx = next[0] - pos.current.x;
+      const dz = next[1] - pos.current.z;
+      const d = Math.hypot(dx, dz);
+      const step = WALK_SPEED * dt;
+      if (d <= step) {
+        pos.current.x = next[0];
+        pos.current.z = next[1];
+        path.current.shift();
+        if (path.current.length === 0) {
+          if (agent.presence === "leaving") departed(agent.ref.id);
+          else if (agent.presence === "entering") arrived(agent.ref.id);
+          if (errand.current) {
+            errand.current = false;
+            dwellUntil.current = now + DWELL_MS;
+          }
+        }
+      } else {
+        pos.current.x += (dx / d) * step;
+        pos.current.z += (dz / d) * step;
+        heading.current = lerpAngle(heading.current, Math.atan2(dx, dz), Math.min(1, TURN_RATE * dt));
+      }
+      moving = true;
+    } else if (!next) {
+      if (pending.current && now >= dwellUntil.current) {
+        const n = pending.current;
+        pending.current = null;
+        walkTo(n);
+      }
+      if (goal.current.facing != null) heading.current = lerpAngle(heading.current, goal.current.facing, Math.min(1, 6 * dt));
+      if (goal.current.seated && !celebrating && sit.current === "standing" && path.current.length === 0) {
+        sit.current = "sittingDown";
+        sitUntil.current = now + SIT_DOWN_MS;
+      }
+    }
+    g.position.set(pos.current.x, 0, pos.current.z);
+    g.rotation.y = heading.current;
+    positions?.set(agent.ref.id, g.position);
+
+    // --- choose the pose ---------------------------------------------------------
+    const working = agent.status === "thinking" || agent.status === "tool";
+    if (sit.current === "standingUp") apply("standUp", "none");
+    else if (sit.current === "sittingDown") apply("sitDown", "none");
+    else if (moving) apply("walk", "none");
+    else if (sit.current === "seated") {
+      if (bubbleVisible) apply("sitTalk", "none");
+      else if (frustrated) apply("sit", "frustrated");
+      else if (working) {
+        // Alternate a few seconds of thinking (hand on chin) with typing.
+        const phase = ((now - statusSince.current) / 1000) % 9;
+        apply("sit", agent.status === "thinking" && phase < 3.5 ? "thinking" : "typing");
+      } else apply("sit", "none");
+    } else {
+      // standing still
+      if (celebrating) apply("dance", "none");
+      else if (now < dwellUntil.current || (goal.current.prop && goal.current.prop !== "manager" && working)) apply("interact", "none");
+      else if (bubbleVisible || goal.current.prop === "manager") apply("talk", "none");
+      else apply("idle", "none");
+    }
+  });
+
+  const role = agent.ref.role;
+  return (
+    <group
+      ref={root}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect(agent.ref.id);
+      }}
+      onPointerOver={() => (document.body.style.cursor = "pointer")}
+      onPointerOut={() => (document.body.style.cursor = "")}
+    >
+      <PersonFigure look={look} signature={signature} skinTone={skinTone} hairColor={hairColor} pose={pose} overlay={overlay} timeOffset={agent.seat} />
+      {selected && (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
+          <ringGeometry args={[0.42, 0.47, 48]} />
+          <meshBasicMaterial color={signature} transparent opacity={0.85} />
+        </mesh>
+      )}
+      {/* Name tag and speech bubble float above the head, never over the body. */}
+      <Html position={[0, SEATED.has(pose) ? 1.62 : 2.02, 0]} zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
+        {/* Anchored by its bottom edge: a bubble grows upwards, the tag stays put. */}
+        <div className="pointer-events-none flex -translate-x-1/2 -translate-y-full flex-col items-center gap-1 select-none">
+          <div
+            className={
+              "w-max max-w-56 rounded-lg border bg-background px-2.5 py-1.5 text-center text-xs leading-snug text-foreground shadow-soft transition-opacity duration-200 " +
+              (bubbleVisible ? "opacity-100" : "opacity-0")
+            }
+          >
+            {agent.bubble?.text}
+          </div>
+          <div className="flex w-max items-center gap-1.5 rounded-full border bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground">
+            <span className="size-1.5 rounded-full" style={{ backgroundColor: `var(--agent-${role})` }} />
+            {agent.ref.name}
+          </div>
+        </div>
+      </Html>
+    </group>
+  );
+}

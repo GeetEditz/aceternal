@@ -162,6 +162,7 @@ export function SettingsPage() {
     } catch {
       /* per-browser preference only */
     }
+    window.dispatchEvent(new Event("aceternal:graphics"));
   };
   const row = (label: string, value: ReactNode, action?: ReactNode) => (
     <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3 last:border-b-0">
@@ -177,7 +178,7 @@ export function SettingsPage() {
         {row("Claude model", <span className="font-mono">{settings?.claude_model ?? "…"}</span>)}
         {row(
           "Graphics",
-          "Quality of the 3D office on this computer",
+          "High: soft shadows, ambient occlusion and bloom. Low: faster on older laptops.",
           <Select value={graphics} onValueChange={setQuality}>
             <SelectTrigger className="w-28 shadow-none" aria-label="Graphics quality"><SelectValue /></SelectTrigger>
             <SelectContent>

@@ -50,6 +50,8 @@ export function aisleRadius(slots: number): number {
 export interface Seat {
   desk: Vec2;
   chair: Vec2;
+  /** Where a seated person's feet go (office v2): the hips land on the chair. */
+  sit: Vec2;
   /** Rotation that makes a seated agent (and the desk front) face the circle centre. */
   facing: number;
   angle: number;
@@ -63,6 +65,7 @@ export function seat(index: number, slots: number): Seat {
   return {
     desk: [dir[0] * r, dir[1] * r],
     chair: [dir[0] * (r + 0.8), dir[1] * (r + 0.8)],
+    sit: [dir[0] * (r + 0.66), dir[1] * (r + 0.66)],
     facing: Math.atan2(-dir[0], -dir[1]),
     angle,
   };

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, Outlet, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
+import { Link, Outlet, useLocation, useMatch, useNavigate, useOutletContext, useParams } from "react-router";
 import { PanelRight, Plus } from "lucide-react";
 import type { Agent, Project } from "@/build/api";
 import { sessionLines } from "@/build/session";
@@ -73,6 +73,9 @@ export function ProjectOffice() {
   }, [last?.seq]);
 
   const selected = b.agents.find((a) => a.id === b.selectedAgentId) ?? null;
+  // The open drawer's agent (child route param) is where the camera flies.
+  const drawerMatch = useMatch("/projects/:projectId/agents/:agentId");
+  const focusId = drawerMatch?.params.agentId ?? null;
   const selectedLines = useMemo(() => (selected ? sessionLines(events, selected.id) : []), [events, selected]);
 
   if (missing) {
@@ -105,7 +108,12 @@ export function ProjectOffice() {
           </div>
         )}
         <div className="relative min-h-0 flex-1">
-          <OfficeCanvas runId={runId} selectedId={selected?.id ?? null} onSelect={(id) => navigate(`/projects/${project.id}/agents/${id}`)} />
+          <OfficeCanvas
+            runId={runId}
+            selectedId={selected?.id ?? null}
+            focusId={focusId}
+            onSelect={(id) => navigate(`/projects/${project.id}/agents/${id}`)}
+          />
           {b.agents.length === 0 && !demo && (
             <div className="pointer-events-none absolute inset-0 flex items-end justify-center pb-10">
               <div className="pointer-events-auto rounded-lg border bg-background px-5 py-4 text-center">
