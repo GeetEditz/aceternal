@@ -3,28 +3,45 @@
 Run with:  uvicorn app.main:app --reload   (from the backend/ folder)
 """
 
+import asyncio
 import shutil
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlmodel import Session, col, select
 
 from app import __version__
 from app.config import get_settings
 from app.db import get_session, init_db
 from app.events import EventAdapter, ProcessMode, broadcaster, event_to_json
+from app.fake_run import build_script
 from app.models import Run
+from app.replay import run_playback, steps_from_history
+
+# Playback speed multiplier for fake runs and replays (1x, 2x, 5x ...).
+Speed = Annotated[float, Field(gt=0, le=20)]
+
+# Background playbacks; references are kept so tasks are not garbage-collected.
+_tasks: set[asyncio.Task[None]] = set()
+
+
+def _spawn(coro: Coroutine[Any, Any, None]) -> None:
+    task = asyncio.create_task(coro)
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     init_db()
     yield
+    for task in list(_tasks):
+        task.cancel()
 
 
 app = FastAPI(title="Aceternal", version=__version__, lifespan=lifespan)
@@ -81,23 +98,96 @@ class CreateRunRequest(BaseModel):
     benchmark: str | None = None
 
 
-@app.post("/api/runs", response_model=Run, status_code=201)
-async def create_run(req: CreateRunRequest, session: Session = Depends(get_session)) -> Run:
-    """Create a run record and emit `run_started`. (Agents are wired in later milestones.)"""
+def _new_run(session: Session, **fields: Any) -> Run:
     settings = get_settings()
-    run = Run(
-        id=uuid.uuid4().hex[:12],
-        task=req.task,
-        mode=req.mode,
-        benchmark=req.benchmark,
-        engine=settings.aceternal_engine,
-        model=settings.ollama_model if settings.aceternal_engine == "ollama" else settings.claude_model,
-        status="running",
-    )
+    defaults: dict[str, Any] = {
+        "id": uuid.uuid4().hex[:12],
+        "engine": settings.aceternal_engine,
+        "model": settings.ollama_model if settings.aceternal_engine == "ollama" else settings.claude_model,
+    }
+    run = Run(**(defaults | fields))
     session.add(run)
     session.commit()
     session.refresh(run)
+    return run
+
+
+@app.post("/api/runs", response_model=Run, status_code=201)
+async def create_run(req: CreateRunRequest, session: Session = Depends(get_session)) -> Run:
+    """Create a run record and emit `run_started`. (Agents are wired in later milestones.)"""
+    run = _new_run(session, task=req.task, mode=req.mode, benchmark=req.benchmark, status="running")
     await broadcaster.emit(run.id, "run_started", {"task": run.task, "mode": run.mode})
+    return run
+
+
+# ---------------------------------------------------------------------------
+# Fake runs, Race, Replay (no LLM calls)
+# ---------------------------------------------------------------------------
+
+DEFAULT_TASK = "Library management system (books, members, borrow/return, fines)"
+
+
+class FakeRunRequest(BaseModel):
+    task: str = DEFAULT_TASK
+    mode: ProcessMode
+    speed: Speed = 1.0
+    seed: int | None = None
+
+
+class FakeRaceRequest(BaseModel):
+    task: str = DEFAULT_TASK
+    speed: Speed = 1.0
+    seed: int | None = None
+
+
+class RaceResponse(BaseModel):
+    race_id: str
+    waterfall: Run
+    agile: Run
+
+
+class ReplayRequest(BaseModel):
+    speed: Speed = 1.0
+
+
+def _fake_engine() -> dict[str, Any]:
+    return {"engine": "fake", "model": None, "benchmark": "library", "kind": "fake"}
+
+
+@app.post("/api/fake/runs", response_model=Run, status_code=201)
+async def start_fake_run(req: FakeRunRequest, session: Session = Depends(get_session)) -> Run:
+    run = _new_run(session, task=req.task, mode=req.mode, speed=req.speed, **_fake_engine())
+    _spawn(run_playback(run.id, build_script(req.mode, req.task, req.seed), req.speed))
+    return run
+
+
+@app.post("/api/fake/race", response_model=RaceResponse, status_code=201)
+async def start_fake_race(req: FakeRaceRequest, session: Session = Depends(get_session)) -> RaceResponse:
+    """Race mode: the same task in both process models, started at the same moment."""
+    race_id = uuid.uuid4().hex[:12]
+    runs = {
+        mode: _new_run(session, task=req.task, mode=mode, speed=req.speed, race_id=race_id, **_fake_engine())
+        for mode in ("waterfall", "agile")
+    }
+    for mode, run in runs.items():
+        _spawn(run_playback(run.id, build_script(mode, req.task, req.seed), req.speed))  # type: ignore[arg-type]
+    return RaceResponse(race_id=race_id, waterfall=runs["waterfall"], agile=runs["agile"])
+
+
+@app.post("/api/runs/{run_id}/replay", response_model=Run, status_code=201)
+async def replay_run(run_id: str, req: ReplayRequest, session: Session = Depends(get_session)) -> Run:
+    """Replay a stored run as a new run, at the chosen speed, with no LLM calls."""
+    source = session.get(Run, run_id)
+    if source is None:
+        raise HTTPException(404, "run not found")
+    if source.status in ("created", "running"):
+        raise HTTPException(409, "run is still in progress")
+    steps = steps_from_history(source)
+    run = _new_run(
+        session, task=source.task, mode=source.mode, benchmark=source.benchmark,
+        engine=source.engine, model=source.model, kind="replay", speed=req.speed, replay_of=source.id,
+    )
+    _spawn(run_playback(run.id, steps, req.speed))
     return run
 
 

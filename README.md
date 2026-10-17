@@ -4,7 +4,7 @@ A multi-agent AI software team (Analyst, Architect, Developer, Tester, Reviewer)
 projects under two SDLC process models (**Waterfall** and **Agile**) and measures which produces better software.
 Shown as a live 3D office. Full spec: [ACETERNAL_SPEC.md](ACETERNAL_SPEC.md).
 
-> Status: **Milestone 1 (skeleton)**: FastAPI + WebSocket event stream, SQLite models, React app.
+> Status: **Milestone 2 (fake run + replay)**: scripted Waterfall/Agile runs, Race, Replay, speed control.
 
 ## Setup
 
@@ -37,3 +37,19 @@ React (Vite) ──REST /api──►  FastAPI ──► SQLite (runs, events, m
 
 Every event is validated by `backend/app/events.py` (Pydantic, discriminated on `type`), stored in SQLite and
 pushed to subscribers. `frontend/src/types/events.ts` mirrors that schema exactly.
+
+## Fake runs, Race and Replay (no LLM calls)
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/fake/runs` `{mode, speed, seed?, task?}` | Scripted run (`waterfall` or `agile`) played live |
+| `POST /api/fake/race` `{speed, seed?, task?}` | Waterfall + Agile on the same task, started together (shared `race_id`) |
+| `POST /api/runs/{id}/replay` `{speed}` | Replays a finished run from SQLite as a new run (`replay_of`) |
+
+`speed` is a multiplier (0 < speed ≤ 20). At 1x a Waterfall fake run lasts about 2¼ minutes and an Agile run about
+4 minutes. Fake runs and replays use the same player (`app/replay.py`) and the same broadcaster as live runs, so the
+WebSocket stream looks identical. Replays restore the original 1x timing (pauses capped at 8 s) and then apply
+the chosen speed.
+
+> Database schema changes during development: if the backend fails on startup after an update,
+> delete `backend/aceternal.db` (it is recreated automatically).

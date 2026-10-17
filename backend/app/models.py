@@ -23,7 +23,12 @@ class Run(SQLModel, table=True):
     engine: str = "claude"
     model: str | None = None
     status: str = "created"  # created | running | completed | failed | stopped
-    is_replay_source: bool = True
+    kind: str = "live"  # live (real agents) | fake (scripted) | replay
+    # Playback speed the run was emitted at (fake runs / replays). Replay divides
+    # recorded gaps back by this, so a 5x run replayed at 1x plays at true pace.
+    speed: float = 1.0
+    replay_of: str | None = Field(default=None, foreign_key="run.id")
+    race_id: str | None = Field(default=None, index=True)  # pairs the two runs of a Race
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
 

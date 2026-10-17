@@ -1,8 +1,9 @@
 """Database engine and session helpers."""
 
 from collections.abc import Iterator
+from typing import Any
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, event
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.config import get_settings
@@ -10,13 +11,25 @@ from app.config import get_settings
 _engine: Engine | None = None
 
 
+def make_engine(url: str) -> Engine:
+    engine = create_engine(url, connect_args={"check_same_thread": False})
+
+    @event.listens_for(engine, "connect")
+    def _sqlite_pragmas(dbapi_conn: Any, _: Any) -> None:
+        # WAL + NORMAL sync: every event is its own commit, so this keeps
+        # per-event writes fast enough for 20x playback.
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute("PRAGMA synchronous=NORMAL")
+        cur.close()
+
+    return engine
+
+
 def get_engine() -> Engine:
     global _engine
     if _engine is None:
-        _engine = create_engine(
-            get_settings().database_url,
-            connect_args={"check_same_thread": False},
-        )
+        _engine = make_engine(get_settings().database_url)
     return _engine
 
 

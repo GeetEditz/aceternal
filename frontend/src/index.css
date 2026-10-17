@@ -24,6 +24,7 @@ input, select, button {
   border: 1px solid #2a3768; background: #0e1630; color: var(--text);
 }
 input { flex: 1; min-width: 200px; }
+select { max-width: 100%; }
 button { cursor: pointer; background: #2b4bd6; border-color: #2b4bd6; }
 button:disabled { opacity: 0.5; cursor: default; }
 .ws-open { color: var(--good); }
@@ -31,3 +32,16 @@ button:disabled { opacity: 0.5; cursor: default; }
 .ws-closed { color: var(--bad); }
 .events { font-size: 0.9rem; padding-left: 0; list-style: none; }
 .events li { padding: 4px 0; border-bottom: 1px solid #1d2850; overflow-wrap: anywhere; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.controls .sep { flex: 0 0 16px; }
+.controls .full { flex-basis: 100%; margin: 4px 0 0; }
+.page { max-width: 1400px; }
+.streams { display: grid; gap: 16px; grid-template-columns: 1fr; }
+@media (min-width: 900px) { .streams.cols-2 { grid-template-columns: 1fr 1fr; } }
+.stream h2 { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.hud { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin: 0 0 8px; }
+.hud div { background: #0e1630; border-radius: 6px; padding: 6px 8px; }
+.hud dt { font-size: 0.75rem; color: var(--muted); }
+.hud dd { margin: 0; font-weight: 600; }
+.stream .events { max-height: 60vh; overflow-y: auto; }
+.events li { border-left: 3px solid #3a4780; padding-left: 8px; }

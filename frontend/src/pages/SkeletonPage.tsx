@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
-import { useRunStore } from "../store/runStore";
+import { useCallback, useEffect, useState } from "react";
+import { AGENT_COLORS } from "../agentColors";
+import { useRunStore, type RunStream } from "../store/runStore";
+import type { AceternalEvent, AgentRole, MetricsSnapshot, ProcessMode } from "../types/events";
 import { connectRunStream } from "../ws/client";
-import type { AceternalEvent, AgentRole, ProcessMode } from "../types/events";
-import { AGENT_ROLES } from "../types/events";
 
 /**
- * Milestone 1 check page: backend health, create a run, stream its events.
+ * Milestone 1–2 check page: fake runs, Race, Replay and the raw event stream.
  * Replaced by the 3D office in Milestone 3.
  */
 
@@ -15,101 +15,236 @@ interface Health {
   engine: { engine: string; model: string; cli_found: boolean; detail: string };
 }
 
-const STATUSES = ["thinking", "tool", "blocked", "done", "idle"] as const;
+interface RunInfo {
+  id: string;
+  task: string;
+  mode: ProcessMode;
+  kind: "live" | "fake" | "replay";
+  status: string;
+  speed: number;
+  replay_of: string | null;
+  race_id: string | null;
+  created_at: string;
+}
+
+const SPEEDS = [0.5, 1, 2, 5, 10, 20] as const;
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  return (await res.json()) as T;
+}
 
 export function SkeletonPage() {
-  const { runId, connection, events, setRun, setConnection, addEvent } = useRunStore();
+  const { watched, streams, watch, setConnection, addEvent } = useRunStore();
   const [health, setHealth] = useState<Health | null>(null);
-  const [healthError, setHealthError] = useState<string | null>(null);
-  const [mode, setMode] = useState<ProcessMode>("waterfall");
-  const [task, setTask] = useState("Library management system");
+  const [error, setError] = useState<string | null>(null);
+  const [speed, setSpeed] = useState<number>(2);
+  const [runs, setRuns] = useState<RunInfo[]>([]);
+  const [replayId, setReplayId] = useState("");
 
   useEffect(() => {
     fetch("/api/health")
       .then((r) => (r.ok ? (r.json() as Promise<Health>) : Promise.reject(new Error(r.statusText))))
       .then(setHealth)
-      .catch((e: unknown) => setHealthError(String(e)));
+      .catch((e: unknown) => setError(`Backend unreachable: ${String(e)}`));
   }, []);
 
+  const refreshRuns = useCallback(() => {
+    fetch("/api/runs")
+      .then((r) => r.json() as Promise<RunInfo[]>)
+      .then(setRuns)
+      .catch(() => undefined);
+  }, []);
+
+  // Keep the run list fresh so finished runs become replayable.
   useEffect(() => {
-    if (!runId) return;
-    return connectRunStream(runId, { onEvent: addEvent, onState: setConnection });
-  }, [runId, addEvent, setConnection]);
+    refreshRuns();
+    const t = window.setInterval(refreshRuns, 3000);
+    return () => window.clearInterval(t);
+  }, [refreshRuns]);
 
-  const startRun = async () => {
-    const res = await fetch("/api/runs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ task, mode }),
-    });
-    const run = (await res.json()) as { id: string };
-    setRun(run.id);
+  // One WebSocket per watched run.
+  useEffect(() => {
+    const closers = watched.map((id) =>
+      connectRunStream(id, { onEvent: addEvent, onState: (st) => setConnection(id, st) }),
+    );
+    return () => closers.forEach((close) => close());
+  }, [watched, addEvent, setConnection]);
+
+  const run = async (action: () => Promise<string[]>) => {
+    setError(null);
+    try {
+      watch(await action());
+      refreshRuns();
+    } catch (e) {
+      setError(String(e));
+    }
   };
 
-  const injectStatus = async () => {
-    if (!runId) return;
-    const agent: AgentRole = AGENT_ROLES[Math.floor(Math.random() * AGENT_ROLES.length)]!;
-    const status = STATUSES[Math.floor(Math.random() * STATUSES.length)]!;
-    await fetch(`/api/dev/runs/${runId}/events`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "agent_status", payload: { agent, status } }),
+  const fake = (mode: ProcessMode) =>
+    run(async () => [(await postJson<RunInfo>("/api/fake/runs", { mode, speed })).id]);
+  const race = () =>
+    run(async () => {
+      const r = await postJson<{ waterfall: RunInfo; agile: RunInfo }>("/api/fake/race", { speed });
+      return [r.waterfall.id, r.agile.id];
     });
-  };
+  const replay = () =>
+    run(async () => [(await postJson<RunInfo>(`/api/runs/${replayId}/replay`, { speed })).id]);
+
+  const replayable = runs.filter((r) => r.status === "completed");
 
   return (
     <main className="page">
       <header>
         <h1>Aceternal</h1>
-        <p className="muted">Milestone 1: skeleton check</p>
+        <p className="muted">
+          Milestone 2 check: fake runs, Race and Replay
+          {health && (
+            <>
+              {" "}· backend v{health.version} ·{" "}
+              <span className={health.engine.cli_found ? "good" : "bad"}>{health.engine.detail}</span>
+            </>
+          )}
+        </p>
       </header>
 
-      <section className="card">
-        <h2>Backend health</h2>
-        {healthError && <p className="bad">Backend unreachable: {healthError}</p>}
-        {health && (
-          <ul>
-            <li>
-              Status: <span className="good">{health.status}</span> (v{health.version})
-            </li>
-            <li>
-              Engine: {health.engine.engine} / model {health.engine.model}
-            </li>
-            <li className={health.engine.cli_found ? "good" : "bad"}>{health.engine.detail}</li>
-          </ul>
-        )}
-      </section>
-
-      <section className="card">
-        <h2>Run</h2>
-        <div className="row">
-          <input value={task} onChange={(e) => setTask(e.target.value)} aria-label="Task" />
-          <select value={mode} onChange={(e) => setMode(e.target.value as ProcessMode)} aria-label="Mode">
-            <option value="waterfall">Waterfall</option>
-            <option value="agile">Agile</option>
+      <section className="card controls">
+        <label>
+          Speed{" "}
+          <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} aria-label="Speed">
+            {SPEEDS.map((s) => (
+              <option key={s} value={s}>
+                {s}x
+              </option>
+            ))}
           </select>
-          <button onClick={startRun}>Start test run</button>
-          <button onClick={injectStatus} disabled={!runId}>
-            Inject agent_status
-          </button>
-        </div>
-        <p className="muted">
-          Run: {runId ?? "none"} · WebSocket: <span className={`ws-${connection}`}>{connection}</span>
-        </p>
+        </label>
+        <button onClick={() => fake("waterfall")}>Fake Waterfall</button>
+        <button onClick={() => fake("agile")}>Fake Agile</button>
+        <button onClick={race}>Fake Race</button>
+        <span className="sep" />
+        <select value={replayId} onChange={(e) => setReplayId(e.target.value)} aria-label="Run to replay">
+          <option value="">Pick a finished run…</option>
+          {replayable.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.id} · {r.mode} · {r.kind} · {new Date(r.created_at + "Z").toLocaleTimeString()}
+            </option>
+          ))}
+        </select>
+        <button onClick={replay} disabled={!replayId}>
+          Replay
+        </button>
+        {error && <p className="bad full">{error}</p>}
       </section>
 
-      <section className="card">
-        <h2>Event stream ({events.length})</h2>
-        <ol className="events">
-          {events.map((e) => (
-            <li key={e.seq}>
-              <code>#{e.seq}</code> <strong>{e.type}</strong> {describe(e)}
-            </li>
-          ))}
-        </ol>
-      </section>
+      <div className={`streams cols-${watched.length || 1}`}>
+        {watched.map((id) => {
+          const stream = streams[id];
+          return stream ? <StreamView key={id} runId={id} info={runs.find((r) => r.id === id)} stream={stream} /> : null;
+        })}
+      </div>
     </main>
   );
+}
+
+// ---------------------------------------------------------------------------
+
+interface Summary {
+  mode?: ProcessMode;
+  phase?: string;
+  metrics?: MetricsSnapshot;
+  outcome?: string;
+  verdict?: string;
+}
+
+function summarize(events: AceternalEvent[]): Summary {
+  const s: Summary = {};
+  for (const e of events) {
+    switch (e.type) {
+      case "run_started":
+        s.mode = e.payload.mode;
+        break;
+      case "phase_changed":
+        s.phase = e.payload.phase;
+        break;
+      case "metrics_update":
+        s.metrics = e.payload.metrics;
+        break;
+      case "review_verdict":
+        s.verdict = e.payload.verdict;
+        break;
+      case "run_completed":
+        s.metrics = e.payload.metrics;
+        s.outcome = e.payload.outcome;
+        break;
+      default:
+        break;
+    }
+  }
+  return s;
+}
+
+function StreamView({ runId, info, stream }: { runId: string; info?: RunInfo; stream: RunStream }) {
+  const s = summarize(stream.events);
+  const m = s.metrics;
+  const newestFirst = [...stream.events].reverse();
+  return (
+    <section className="card stream">
+      <h2>
+        {s.mode ?? info?.mode ?? "…"} <span className="muted">{info?.kind ?? ""} · {runId}</span>{" "}
+        <span className={`ws-${stream.connection}`}>● {stream.connection}</span>
+      </h2>
+      <dl className="hud">
+        <div><dt>Phase</dt><dd>{s.phase ?? "–"}</dd></div>
+        <div><dt>Sprint</dt><dd>{m?.sprint ?? "–"}</dd></div>
+        <div><dt>Tests</dt><dd>{m?.tests_passed ?? "–"} / {m?.tests_failed ?? "–"} ✗</dd></div>
+        <div><dt>Coverage</dt><dd>{m?.coverage != null ? `${m.coverage}%` : "–"}</dd></div>
+        <div><dt>Bugs open</dt><dd>{m?.bugs_open ?? "–"}</dd></div>
+        <div><dt>Fix rounds</dt><dd>{m?.fix_rounds ?? "–"}</dd></div>
+        <div><dt>LLM calls</dt><dd>{m?.llm_calls ?? "–"}</dd></div>
+        <div><dt>Time</dt><dd>{m?.elapsed_s != null ? `${Math.round(m.elapsed_s)}s` : "–"}</dd></div>
+        <div><dt>Outcome</dt><dd className={s.outcome === "success" ? "good" : ""}>{s.outcome ?? "running"}</dd></div>
+      </dl>
+      <p className="muted">{stream.events.length} events (newest first)</p>
+      <ol className="events">
+        {newestFirst.map((e) => (
+          <li key={e.seq} style={{ borderLeftColor: colorOf(e) }}>
+            <code>#{e.seq}</code> <strong>{e.type}</strong> {describe(e)}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function agentOf(e: AceternalEvent): AgentRole | null {
+  switch (e.type) {
+    case "agent_status":
+    case "tool_call":
+    case "tool_result":
+    case "file_changed":
+    case "approval_request":
+      return e.payload.agent;
+    case "agent_message":
+      return e.payload.from;
+    case "tests_result":
+    case "bug_found":
+      return "tester";
+    case "review_verdict":
+      return "reviewer";
+    default:
+      return null;
+  }
+}
+
+function colorOf(e: AceternalEvent): string {
+  const agent = agentOf(e);
+  return agent ? AGENT_COLORS[agent] : "#3a4780";
 }
 
 function describe(e: AceternalEvent): string {
@@ -118,7 +253,36 @@ function describe(e: AceternalEvent): string {
       return `${e.payload.mode}: ${e.payload.task}`;
     case "agent_status":
       return `${e.payload.agent} → ${e.payload.status}`;
-    default:
-      return JSON.stringify(e.payload);
+    case "agent_message":
+      return `${e.payload.from} → ${e.payload.to}: ${e.payload.summary}`;
+    case "phase_changed":
+      return e.payload.phase;
+    case "sprint_started":
+    case "sprint_ended":
+      return `sprint ${e.payload.sprint}: ${e.payload.backlog_items.join(", ") || "–"}`;
+    case "standup":
+      return e.payload.updates.map((u) => `${u.agent}: ${u.update}`).join(" | ");
+    case "backlog_updated":
+      return e.payload.items.map((i) => `${i.id}:${i.status}`).join(" ");
+    case "tool_call":
+      return `${e.payload.agent} ⇢ ${e.payload.tool}(${e.payload.args_summary})`;
+    case "tool_result":
+      return `${e.payload.agent} ⇠ ${e.payload.tool}: ${e.payload.result_summary}`;
+    case "file_changed":
+      return `${e.payload.agent} ${e.payload.path} +${e.payload.additions} -${e.payload.deletions} @${e.payload.commit}`;
+    case "tests_result":
+      return `${e.payload.passed} passed, ${e.payload.failed} failed, ${e.payload.coverage ?? "–"}% cov`;
+    case "bug_found":
+      return `${e.payload.id} ${e.payload.test_name}: ${e.payload.description}`;
+    case "bug_fixed":
+      return e.payload.id;
+    case "review_verdict":
+      return `${e.payload.verdict.toUpperCase()}: ${e.payload.reasons.join("; ")}`;
+    case "approval_request":
+      return `${e.payload.agent} asks: ${e.payload.action} (${e.payload.reason})`;
+    case "metrics_update":
+      return `llm_calls=${e.payload.metrics.llm_calls} bugs_open=${e.payload.metrics.bugs_open}`;
+    case "run_completed":
+      return e.payload.outcome;
   }
 }
