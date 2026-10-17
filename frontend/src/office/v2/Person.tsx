@@ -3,7 +3,7 @@ import { Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { Vector3, type Group } from "three";
 import { BUBBLE_MS, MOOD_MS, type OfficeAgent } from "../model";
-import { DOOR, PROPS, route, seat, type Vec2 } from "../layout";
+import { COFFEE, DOOR, LOUNGE, PROPS, route, seat, type Vec2 } from "../layout";
 import { useOffice } from "../officeStore";
 import { palette2 } from "./palette2";
 import { lookFor } from "./people";
@@ -14,6 +14,9 @@ const TURN_RATE = 9;
 const DWELL_MS = 1600; // time spent at equipment (the "Interact" clip)
 const STAND_UP_MS = 950; // Sitting_Exit
 const SIT_DOWN_MS = 1250; // Sitting_Enter
+/** With nothing to do for this long, an agent takes a coffee break on the sofa. */
+const REST_AFTER_MS = 25_000;
+const COFFEE_MS = 3200;
 
 /** Where each person currently is, so the camera can fly to them. */
 export const PositionsContext = createContext<Map<string, Vector3> | null>(null);
@@ -26,7 +29,17 @@ interface Target {
   prop: string | null;
 }
 
-function targetFor(agent: OfficeAgent, slots: number): Target {
+type Rest = "none" | "coffee" | "sofa";
+
+function targetFor(agent: OfficeAgent, slots: number, rest: Rest): Target {
+  // Breaks only replace the desk: equipment trips, approvals and leaving win.
+  if (agent.spot.kind === "desk" && rest === "coffee") {
+    return { point: COFFEE.approach, facing: COFFEE.facing, seated: false, errand: true, prop: "coffee" };
+  }
+  if (agent.spot.kind === "desk" && rest === "sofa") {
+    const s = LOUNGE.seats[agent.seat % LOUNGE.seats.length]!;
+    return { point: s.sit, facing: s.facing, seated: true, errand: false, prop: null };
+  }
   if (agent.spot.kind === "door") return { point: DOOR.outside, facing: null, seated: false, errand: false, prop: null };
   if (agent.spot.kind === "prop") {
     const p = PROPS[agent.spot.prop];
@@ -86,7 +99,20 @@ export function Person({
   const departed = useOffice((s) => s.departed);
   const arrived = useOffice((s) => s.arrived);
 
-  const target = useMemo(() => targetFor(agent, slots), [agent, slots]);
+  // --- breaks: derived from the event stream (no events for this agent for a while) ---
+  const idle = agent.presence === "here" && agent.spot.kind === "desk" && (agent.status === "idle" || agent.status === "done");
+  const [idleSince, setIdleSince] = useState(() => performance.now());
+  const [rest, setRest] = useState<Rest>("none");
+  useEffect(() => {
+    setIdleSince(performance.now());
+    if (!idle) setRest("none");
+  }, [idle, agent.status, agent.bubble]);
+  useExpiry(idle && rest === "none" ? idleSince + REST_AFTER_MS : null);
+  useEffect(() => {
+    if (idle && rest === "none" && performance.now() - idleSince >= REST_AFTER_MS) setRest("coffee");
+  });
+
+  const target = useMemo(() => targetFor(agent, slots, rest), [agent, slots, rest]);
   const targetKey = `${target.point[0].toFixed(2)},${target.point[1].toFixed(2)}`;
 
   const start: Vec2 = agent.presence === "entering" ? DOOR.outside : target.point;
@@ -187,6 +213,10 @@ export function Person({
         walkTo(n);
       }
       if (goal.current.facing != null) heading.current = lerpAngle(heading.current, goal.current.facing, Math.min(1, 6 * dt));
+      // Coffee done: carry it to the sofa.
+      if (rest === "coffee" && goal.current.prop === "coffee" && !errand.current && now >= dwellUntil.current + COFFEE_MS - DWELL_MS) {
+        setRest("sofa");
+      }
       if (goal.current.seated && !celebrating && sit.current === "standing" && path.current.length === 0) {
         sit.current = "sittingDown";
         sitUntil.current = now + SIT_DOWN_MS;

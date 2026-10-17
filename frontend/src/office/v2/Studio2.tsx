@@ -1,9 +1,11 @@
 import { useMemo, type ReactNode } from "react";
 import { MeshBasicMaterial, MeshStandardMaterial, type Color, type Texture } from "three";
 import type { AgentStatus } from "@/types/events";
-import { DOOR, PROPS, ROOM, ringRadius, seat, slotCount, type PropSpot } from "../layout";
+import { DOOR, LOUNGE, PROPS, ROOM, ringRadius, seat, slotCount, type PropSpot } from "../layout";
 import { useOffice } from "../officeStore";
+import { DESK, DESK_MODEL_Z, item, toLocalX } from "./deskLayout";
 import { Kenney } from "./Kenney";
+import { Monitor } from "./Monitor";
 import { palette2, type PaletteKey } from "./palette2";
 import { Person } from "./Person";
 import { codeScreen, poster, sky, whiteboard, woodFloor } from "./textures";
@@ -104,35 +106,31 @@ function Workstation({ index, slots, status }: { index: number; slots: number; s
   const s = seat(index, slots);
   const lit = status && status !== "idle" ? p.status[status] : null;
   const screen = useMemo(() => codeScreen(index), [index]);
+  const at = (name: string, y: number = DESK.top): [number, number, number] => {
+    const it = item(name);
+    return [toLocalX(it.x), y, it.z];
+  };
+  const lamp = item("lamp");
   // Desk local space: -z is the person's side, +z faces the stand-up circle.
+  // Every desk uses the same standard layout (deskLayout.ts, overlap-tested).
   return (
     <group position={[s.desk[0], 0, s.desk[1]]} rotation={[0, s.facing, 0]}>
-      <Kenney name="desk" rotation={Math.PI} />
+      <Kenney name="desk" position={[0, 0, DESK_MODEL_Z]} rotation={Math.PI} />
       <Kenney name="chairDesk" position={[0, 0, -0.8]} colors={{ carpet: p.fabric }} />
-      {/* monitor with code; its bezel glows in the status colour */}
-      <group position={[0.05, 0.76, 0.22]}>
-        <Kenney name="computerScreen" rotation={Math.PI} />
-        <mesh position={[0, 0.3, -0.06]} rotation={[0, Math.PI, 0]}>
-          <planeGeometry args={[0.68, 0.42]} />
-          <meshBasicMaterial map={screen} toneMapped={false} />
-        </mesh>
-        {lit && (
-          <mesh position={[0, 0.3, -0.055]} rotation={[0, Math.PI, 0]}>
-            <planeGeometry args={[0.74, 0.48]} />
-            <meshBasicMaterial color={lit} transparent opacity={0.35} toneMapped={false} />
-          </mesh>
-        )}
-      </group>
-      <Kenney name="computerKeyboard" position={[0.05, 0.76, -0.15]} rotation={Math.PI} />
-      <Kenney name="computerMouse" position={[0.42, 0.76, -0.15]} rotation={Math.PI} />
-      <Kenney name="lampSquareTable" position={[-0.55, 0.76, 0.2]} glow={lit ? { material: "lamp", color: lit } : undefined} />
-      {lit && <pointLight position={[-0.55, 1.25, 0.1]} color={lit} intensity={0.9} distance={1.6} decay={2} />}
-      {/* a mug and a notebook in the agent's world */}
-      <mesh position={[0.6, 0.81, 0.05]} castShadow>
+      <Monitor position={at("monitor")} rotation={Math.PI} code={screen} status={status} />
+      <Kenney name="computerKeyboard" position={at("keyboard")} rotation={Math.PI} />
+      <Kenney name="computerMouse" position={at("mouse")} rotation={Math.PI} />
+      <Kenney name="lampSquareTable" position={at("lamp")} glow={lit ? { material: "lamp", color: lit } : undefined} />
+      {lit && <pointLight position={[toLocalX(lamp.x), DESK.top + 0.45, lamp.z - 0.1]} color={lit} intensity={0.9} distance={1.6} decay={2} />}
+      <mesh position={[toLocalX(item("mug").x), DESK.top + 0.05, item("mug").z]} castShadow>
         <cylinderGeometry args={[0.045, 0.04, 0.1, 16]} />
         <meshStandardMaterial color={[p.fabricWarm, p.rug2, p.rug, p.fabric][index % 4]} roughness={0.5} />
       </mesh>
-      <Box size={[0.22, 0.02, 0.3]} at={[-0.3, 0.77, -0.05]} material={mat(["rug", "rug2", "fabricWarm", "board"][index % 4]!)} />
+      <Box
+        size={[item("notepad").w, 0.02, item("notepad").d]}
+        at={at("notepad", DESK.top + 0.01)}
+        material={mat(["rug", "rug2", "fabricWarm", "board"][index % 4]!)}
+      />
     </group>
   );
 }
@@ -231,31 +229,33 @@ function ManagerOffice() {
 
 function CoffeeCorner() {
   const p = palette2();
-  const z0 = DOOR.inside[1] + 1.25;
+  // Starts past the door's edge and runs towards the front of the room
+  // (rotation -90 deg: local +x is world +z), so the doorway stays clear.
+  const z0 = DOOR.inside[1] + 1.05;
   return (
-    <group position={[-HW + 0.3, 0, z0]} rotation={[0, Math.PI / 2, 0]}>
-      <Kenney name="kitchenCabinet" position={[0, 0, 0]} />
-      <Kenney name="kitchenCabinet" position={[0.86, 0, 0]} />
-      <Kenney name="kitchenCoffeeMachine" position={[0.15, 0.9, 0.05]} />
-      <Kenney name="kitchenFridgeSmall" position={[1.72, 0, 0]} />
-      <Kenney name="kitchenCabinetUpper" position={[0.43, 1.55, 0.1]} />
-      <Kenney name="rugRound" position={[0.6, 0, 1.2]} scale={1.1} colors={{ carpet: p.rug, carpetDarker: p.fabricWarm }} />
-      <Kenney name="stoolBar" position={[0.2, 0, 1.0]} colors={{ carpet: p.fabricWarm }} />
-      <Kenney name="stoolBar" position={[1.0, 0, 1.0]} colors={{ carpet: p.fabricWarm }} />
+    <group>
+      <group position={[-HW + 0.3, 0, z0]} rotation={[0, -Math.PI / 2, 0]}>
+        <Kenney name="kitchenCabinet" position={[0, 0, 0]} />
+        <Kenney name="kitchenCoffeeMachine" position={[0, 0.9, 0.05]} />
+        <Kenney name="kitchenCabinetUpper" position={[0, 1.55, 0.1]} />
+        <Kenney name="stoolBar" position={[-0.05, 0, 0.75]} colors={{ carpet: p.fabricWarm }} />
+      </group>
+      <Kenney name="rugDoormat" position={[DOOR.inside[0] - 0.5, 0.004, DOOR.inside[1]]} rotation={Math.PI / 2} colors={{ carpet: p.fabricWarm, carpetDarker: p.woodDark }} shadows={false} />
     </group>
   );
 }
 
+/** Lounge: a two-seat sofa facing the room (agents rest here), side table, plants. */
 function Lounge() {
   const p = palette2();
+  const [sx, sz] = LOUNGE.sofa.at;
   return (
-    <group position={[HW - 1.8, 0, HD - 1.7]}>
-      <Kenney name="rugRectangle" position={[-0.2, 0, -0.2]} scale={1.4} colors={{ carpet: p.lounge, carpetDarker: p.rug2 }} />
-      <Kenney name="loungeSofaCorner" position={[0.6, 0, 0.6]} rotation={Math.PI} colors={{ carpet: p.rug2 }} />
-      <Kenney name="tableCoffee" position={[-0.4, 0, -0.3]} />
-      <Kenney name="plantSmall1" position={[-0.4, 0.46, -0.3]} />
-      <Kenney name="pottedPlant" position={[1.3, 0, -1.2]} />
-      <Kenney name="loungeChair" position={[-1.4, 0, -0.2]} rotation={Math.PI / 2} colors={{ carpet: p.fabricWarm }} />
+    <group>
+      <Kenney name="rugRectangle" position={[sx, 0.004, sz - 0.9]} scale={1.3} colors={{ carpet: p.lounge, carpetDarker: p.rug2 }} shadows={false} />
+      <Kenney name="loungeSofa" position={[sx, 0, sz]} rotation={LOUNGE.sofa.rotation} colors={{ carpet: p.rug2 }} />
+      <Kenney name="sideTable" position={[sx + 1.45, 0, sz - 0.05]} rotation={Math.PI} />
+      <Kenney name="plantSmall1" position={[sx + 1.45, 0.76, sz - 0.05]} />
+      <Kenney name="pottedPlant" position={[sx - 1.5, 0, sz + 0.05]} />
     </group>
   );
 }

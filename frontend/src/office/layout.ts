@@ -33,6 +33,20 @@ export const PROPS: Record<PropId, PropSpot> = {
 /** The entrance on the left wall; new hires walk in from just outside it. */
 export const DOOR = { inside: [-HALF_W + 1.2, HALF_D - 2.2] as Vec2, outside: [-HALF_W - 1.4, HALF_D - 2.2] as Vec2 };
 
+/**
+ * Break spots (office v2). Idle agents get a coffee and rest on the lounge
+ * sofa. `sit` is where the feet go so the hips land on the cushion (sitting
+ * moves the hips 0.24 m back); `facing` is the sitter's view direction.
+ */
+export const LOUNGE = {
+  sofa: { at: [HALF_W - 1.9, HALF_D - 0.55] as Vec2, rotation: Math.PI },
+  seats: [
+    { sit: [HALF_W - 2.35, HALF_D - 0.85] as Vec2, facing: Math.PI },
+    { sit: [HALF_W - 1.45, HALF_D - 0.85] as Vec2, facing: Math.PI },
+  ],
+} as const;
+export const COFFEE = { approach: [-HALF_W + 1.25, DOOR.inside[1] + 1.4] as Vec2, facing: -Math.PI / 2 } as const;
+
 export const MIN_SLOTS = 6;
 
 export function slotCount(agents: number): number {
@@ -65,7 +79,9 @@ export function seat(index: number, slots: number): Seat {
   return {
     desk: [dir[0] * r, dir[1] * r],
     chair: [dir[0] * (r + 0.8), dir[1] * (r + 0.8)],
-    sit: [dir[0] * (r + 0.66), dir[1] * (r + 0.66)],
+    // Sitting moves the hips 0.24 m back, so they land just in front of the
+    // chair's seat centre (r + 0.8) instead of inside its backrest.
+    sit: [dir[0] * (r + 0.52), dir[1] * (r + 0.52)],
     facing: Math.atan2(-dir[0], -dir[1]),
     angle,
   };

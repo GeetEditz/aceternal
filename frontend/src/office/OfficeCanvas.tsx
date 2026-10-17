@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { CameraControls, ContactShadows, Environment, useProgress } from "@react-three/drei";
 import { Bloom, EffectComposer, N8AO, ToneMapping } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
-import { ACESFilmicToneMapping, NoToneMapping, Vector3 } from "three";
+import { ACESFilmicToneMapping, Box3, NoToneMapping, Vector3, type PerspectiveCamera } from "three";
 import { useRunStore } from "@/store/runStore";
 import { ROOM } from "./layout";
 import { createOfficeStore, OfficeStoreContext, useOffice } from "./officeStore";
@@ -35,31 +35,74 @@ function Driver({ runId }: { runId: string }) {
 }
 
 // Slightly right of and behind the centre, so the window band and filing cabinets are in view.
-const HOME_TARGET = new Vector3(1.1, 0.6, -0.6);
+/** The room's real bounds: the home view frames exactly this. */
+const ROOM_BOX = new Box3(new Vector3(-ROOM.width / 2, 0, -ROOM.depth / 2 - 0.3), new Vector3(ROOM.width / 2, ROOM.wallHeight, ROOM.depth / 2));
+const HOME_DIRECTION = new Vector3(1, 0.95, 1).normalize();
 
 /**
- * Camera: a close, slightly low view of the whole studio. Focusing an agent
- * glides to their desk; an empty double-click glides home. Zoom is smoothed.
+ * Camera: a close, slightly low view that fits the whole studio into its
+ * panel at any size. Focusing an agent glides to their desk; an empty
+ * double-click glides home. Zoom is smoothed.
  */
 function CameraRig({ focusId, positions, resetSignal }: { focusId: string | null; positions: Map<string, Vector3>; resetSignal: number }) {
   const controls = useRef<CameraControls>(null);
   // Subscribe to the size only: CameraControls `makeDefault` writes to the canvas
   // state, and a whole-state subscription here would re-render in a loop.
   const size = useThree((s) => s.size);
-  // Narrow canvases need to stand further back to see the whole room.
-  const distance = Math.max(15, (ROOM.width * 1.3) / Math.min(1.6, size.width / Math.max(1, size.height)));
+  const focused = useRef<string | null>(null);
 
-  const goHome = (smooth: boolean) => {
-    const dir = new Vector3(1, 0.78, 1).normalize().multiplyScalar(distance);
-    void controls.current?.setLookAt(dir.x, dir.y, dir.z, HOME_TARGET.x, HOME_TARGET.y, HOME_TARGET.z, smooth);
+  const camera = useThree((s) => s.camera) as PerspectiveCamera;
+
+  /**
+   * Distance at which every corner of the room fits this panel, keeping our
+   * diagonal view: for each corner, the distance needed to fit it horizontally
+   * and vertically (camera-controls' fitToBox would snap the view to a box face).
+   */
+  const fitDistance = (centre: Vector3): number => {
+    const vFov = (camera.fov * Math.PI) / 180;
+    const aspect = size.width / Math.max(1, size.height);
+    const tanV = Math.tan(vFov / 2);
+    const tanH = tanV * aspect;
+    const forward = HOME_DIRECTION.clone().negate();
+    const right = new Vector3().crossVectors(forward, new Vector3(0, 1, 0)).normalize();
+    const up = new Vector3().crossVectors(right, forward).normalize();
+    let d = 0;
+    for (const x of [ROOM_BOX.min.x, ROOM_BOX.max.x])
+      for (const y of [ROOM_BOX.min.y, ROOM_BOX.max.y])
+        for (const z of [ROOM_BOX.min.z, ROOM_BOX.max.z]) {
+          const p = new Vector3(x, y, z).sub(centre);
+          const along = p.dot(HOME_DIRECTION); // towards the camera
+          d = Math.max(d, along + Math.abs(p.dot(right)) / tanH, along + Math.abs(p.dot(up)) / tanV);
+        }
+    return d * 1.04; // a little breathing room
   };
 
-  useEffect(() => goHome(false), [distance]); // eslint-disable-line react-hooks/exhaustive-deps
+  const goHome = (smooth: boolean) => {
+    const c = controls.current;
+    if (!c) return;
+    const centre = ROOM_BOX.getCenter(new Vector3());
+    centre.y = 0.6; // look at the floor plan, not mid-wall
+    const eye = centre.clone().addScaledVector(HOME_DIRECTION, fitDistance(centre));
+    void c.setLookAt(eye.x, eye.y, eye.z, centre.x, centre.y, centre.z, smooth);
+  };
+
+  // Re-fit whenever the panel changes size (sidebar, live feed, window).
   useEffect(() => {
-    if (resetSignal) goHome(true);
+    if (!focused.current) goHome(false);
+  }, [size.width, size.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Dev builds only: let screenshot scripts aim the camera.
+  useEffect(() => {
+    if (import.meta.env.DEV) (window as unknown as { __aceCam?: CameraControls | null }).__aceCam = controls.current;
+  }, []);
+  useEffect(() => {
+    if (resetSignal) {
+      focused.current = null;
+      goHome(true);
+    }
   }, [resetSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    focused.current = focusId;
     if (!focusId) {
       goHome(true);
       return;
@@ -85,7 +128,7 @@ function CameraRig({ focusId, positions, resetSignal }: { focusId: string | null
       smoothTime={0.45}
       draggingSmoothTime={0.15}
       minDistance={3}
-      maxDistance={34}
+      maxDistance={48}
       minPolarAngle={0.35}
       maxPolarAngle={1.3}
       dollyToCursor
