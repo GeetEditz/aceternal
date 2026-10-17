@@ -1,0 +1,237 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, NavLink, Outlet, useNavigate, useOutletContext, useParams } from "react-router";
+import { PanelRight, Plus } from "lucide-react";
+import type { Agent, Project } from "@/build/api";
+import { sessionLines } from "@/build/session";
+import { loadSettings, rememberProject } from "@/app/settings";
+import { useTitle } from "@/app/useTitle";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
+import { OfficeCanvas } from "@/office/OfficeCanvas";
+import { AgentDrawer } from "@/panels/AgentDrawer";
+import { HireAgentDialog } from "@/panels/HireAgentDialog";
+import { InputBar } from "@/panels/InputBar";
+import { LiveFeed } from "@/panels/LiveFeed";
+import { TeamStrip } from "@/panels/TeamStrip";
+import { useBuildStore } from "@/store/buildStore";
+import { useRunStore } from "@/store/runStore";
+import type { AceternalEvent } from "@/types/events";
+import { connectRunStream } from "@/ws/client";
+
+interface OfficeContext {
+  project: Project;
+  agents: Agent[];
+  events: AceternalEvent[];
+}
+
+/**
+ * /projects/:projectId: the project's 3D office. This route owns the canvas and
+ * the WebSocket; its child routes (agent drawer, tasks, code) render as overlays
+ * in the <Outlet/>, so switching between them never remounts or reconnects.
+ */
+export function ProjectOffice() {
+  const { projectId = "" } = useParams();
+  const navigate = useNavigate();
+  const b = useBuildStore();
+  const { streams, watch, addEvent, setConnection } = useRunStore();
+  const [missing, setMissing] = useState(false);
+  const [feed, setFeed] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
+  const [hire, setHire] = useState(false);
+  const [demo, setDemo] = useState(false);
+
+  useEffect(() => {
+    setMissing(false);
+    void b.openProject(projectId).then((p) => {
+      if (p) rememberProject(p.id);
+      else setMissing(true);
+    });
+    void loadSettings().then((s) => setDemo(s.engine === "demo"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
+
+  const project = b.project?.id === projectId ? b.project : null;
+  useTitle(project ? `Office · ${project.name}` : "Office");
+
+  const runId = project?.run_id ?? null;
+  useEffect(() => {
+    if (!runId) return;
+    watch([runId]);
+    return connectRunStream(runId, { onEvent: addEvent, onState: (s) => setConnection(runId, s) });
+  }, [runId, watch, addEvent, setConnection]);
+
+  const events = useMemo(() => (runId ? streams[runId]?.events ?? [] : []), [runId, streams]);
+  const last = events[events.length - 1];
+  useEffect(() => {
+    if (!last) return;
+    if (last.type === "agent_hired" || last.type === "agent_removed" ||
+        (last.type === "session_entry" && ["turn_completed", "error"].includes(last.payload.kind))) {
+      void b.refreshAgents();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [last?.seq]);
+
+  const selected = b.agents.find((a) => a.id === b.selectedAgentId) ?? null;
+  const selectedLines = useMemo(() => (selected ? sessionLines(events, selected.id) : []), [events, selected]);
+
+  if (missing) {
+    return (
+      <div className="flex h-full items-center justify-center p-6 text-center">
+        <div>
+          <p className="font-medium">Project not found</p>
+          <Link to="/projects" className="mt-2 inline-block text-primary hover:underline">All projects</Link>
+        </div>
+      </div>
+    );
+  }
+  if (!project || !runId) return <div className="flex h-full items-center justify-center text-muted-foreground">Loading project…</div>;
+
+  const tab = (to: string, label: string, end = false) => (
+    <NavLink
+      to={to}
+      end={end}
+      className={({ isActive }) =>
+        cn("border-b-2 border-transparent px-1 py-2.5 text-muted-foreground transition-colors hover:text-foreground",
+           isActive && "border-foreground text-foreground")
+      }
+    >
+      {label}
+    </NavLink>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-10 shrink-0 items-center gap-4 border-b px-4">
+          <span className="font-medium">{project.name}</span>
+          <nav className="flex items-center gap-4">
+            {tab(`/projects/${project.id}`, "Office", true)}
+            {tab(`/projects/${project.id}/tasks`, "Tasks")}
+            {tab(`/projects/${project.id}/code`, "Code")}
+          </nav>
+          <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={() => setFeed(!feed)} aria-label="Toggle live feed">
+            <PanelRight />
+          </Button>
+        </div>
+        {demo && (
+          <div className="border-b px-4 py-2 text-xs text-muted-foreground">
+            Demo mode: agents can't run yet. <Link to="/setup" className="text-primary hover:underline">Set up an engine</Link> or watch{" "}
+            <Link to="/runs" className="text-primary hover:underline">fake runs and replays</Link>.
+          </div>
+        )}
+        <div className="relative min-h-0 flex-1">
+          <OfficeCanvas runId={runId} selectedId={selected?.id ?? null} onSelect={(id) => navigate(`/projects/${project.id}/agents/${id}`)} />
+          {b.agents.length === 0 && !demo && (
+            <div className="pointer-events-none absolute inset-0 flex items-end justify-center pb-10">
+              <div className="pointer-events-auto rounded-lg border bg-background px-5 py-4 text-center">
+                <p className="font-medium">An empty studio</p>
+                <p className="mt-0.5 text-muted-foreground">Hire Ace, the lead, to start working in this project.</p>
+                <Button className="mt-3" onClick={() => setHire(true)}><Plus /> Hire Ace</Button>
+              </div>
+            </div>
+          )}
+        </div>
+        <TeamStrip
+          agents={b.agents}
+          events={events}
+          selectedId={b.selectedAgentId}
+          onSelect={b.selectAgent}
+          onSession={(id) => navigate(`/projects/${project.id}/agents/${id}`)}
+          onHire={() => setHire(true)}
+        />
+        {selected && (
+          <InputBar
+            agents={b.agents}
+            agent={selected}
+            lines={selectedLines}
+            onSelect={b.selectAgent}
+            onOpenSession={() => navigate(`/projects/${project.id}/agents/${selected.id}`)}
+          />
+        )}
+      </div>
+
+      <aside
+        className={cn(
+          "shrink-0 overflow-hidden border-l bg-background transition-[width] duration-200 ease-out max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20",
+          feed ? "w-80" : "w-0 border-l-0",
+        )}
+      >
+        <div className="flex h-full w-80 flex-col">
+          <div className="flex h-10 shrink-0 items-center border-b px-4 text-xs font-medium text-muted-foreground">Live Feed</div>
+          <div className="min-h-0 flex-1">
+            <LiveFeed events={events} />
+          </div>
+        </div>
+      </aside>
+
+      <HireAgentDialog
+        projectId={project.id}
+        open={hire}
+        onOpenChange={setHire}
+        onHired={(a) => void b.refreshAgents().then(() => b.selectAgent(a.id))}
+      />
+      <Outlet context={{ project, agents: b.agents, events } satisfies OfficeContext} />
+    </div>
+  );
+}
+
+/** /projects/:projectId/agents/:agentId: the Agent Drawer, open over the office. */
+export function AgentDrawerRoute() {
+  const { agentId = "" } = useParams();
+  const navigate = useNavigate();
+  const { project, agents, events } = useOutletContext<OfficeContext>();
+  const agent = agents.find((a) => a.id === agentId) ?? null;
+  const lines = useMemo(() => sessionLines(events, agentId), [events, agentId]);
+  useTitle(agent ? `${agent.name} · ${project.name}` : `Agent · ${project.name}`, 1);
+  const close = () => navigate(`/projects/${project.id}`);
+  const selectAgent = useBuildStore((s) => s.selectAgent);
+  useEffect(() => {
+    if (agent) selectAgent(agent.id);
+  }, [agent, selectAgent]);
+  if (!agent) {
+    // Agents load just after the project; only complain once they have.
+    return agents.length ? <PlaceholderSheet title="Agent not found" body="This agent is not on the team." onClose={close} /> : null;
+  }
+  return <AgentDrawer agent={agent} lines={lines} open onOpenChange={(open) => !open && close()} />;
+}
+
+function PlaceholderSheet({ title, body, onClose }: { title: string; body: string; onClose: () => void }) {
+  return (
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent className="data-[side=right]:sm:max-w-lg">
+        <SheetHeader className="px-5 py-4">
+          <SheetTitle>{title}</SheetTitle>
+          <SheetDescription>{body}</SheetDescription>
+        </SheetHeader>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** /projects/:projectId/tasks (the full board arrives with H2). */
+export function TasksRoute() {
+  const { project } = useOutletContext<OfficeContext>();
+  const navigate = useNavigate();
+  useTitle(`Tasks · ${project.name}`, 1);
+  return (
+    <PlaceholderSheet
+      title="Task board"
+      body="Backlog → To Do → In Progress → Review → Done. The board arrives with milestone H2 (Ace creates and assigns tasks)."
+      onClose={() => navigate(`/projects/${project.id}`)}
+    />
+  );
+}
+
+/** /projects/:projectId/code (file tree and per-agent diffs arrive with H4). */
+export function CodeRoute() {
+  const { project } = useOutletContext<OfficeContext>();
+  const navigate = useNavigate();
+  useTitle(`Code · ${project.name}`, 1);
+  return (
+    <PlaceholderSheet
+      title="Code view"
+      body="File tree, each agent's branch and diffs per commit. Arrives with milestone H4 (git worktrees)."
+      onClose={() => navigate(`/projects/${project.id}`)}
+    />
+  );
+}

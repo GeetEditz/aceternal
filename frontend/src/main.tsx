@@ -1,14 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BuildPage } from "./pages/BuildPage";
-import { SkeletonPage } from "./pages/SkeletonPage";
+import { createBrowserRouter, RouterProvider } from "react-router";
+import { routes } from "./app/routes";
 import "./index.css";
 
-// Two pages, no router needed: "/" is Build Mode, "/dev" the developer test page.
-const Page = window.location.pathname.startsWith("/dev") ? SkeletonPage : BuildPage;
+const router = createBrowserRouter(routes);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Page />
+    <RouterProvider router={router} />
   </StrictMode>,
 );

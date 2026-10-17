@@ -17,3 +17,8 @@ backend/runs/
 *.tsbuildinfo
 *.db-wal
 *.db-shm
+
+# Third-party models with non-redistributable licences (Sketchfab Standard, Mixamo): local only
+*.glb.local
+free_loft_18_mini_office_v.optimization.glb
+frontend/public/assets/local/

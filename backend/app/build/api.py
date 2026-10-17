@@ -13,6 +13,7 @@ from app.build.supervisor import AgentSupervisor
 from app.config import get_settings
 from app.db import get_session
 from app.events import broadcaster
+from app.setup.store import get_engine_setting
 from app.models import Agent, Project, utcnow
 
 router = APIRouter(prefix="/api")
@@ -135,8 +136,14 @@ async def hire_agent(project_id: str, req: HireAgentRequest, session: Session = 
                      supervisor: AgentSupervisor = Depends(get_supervisor)) -> AgentView:
     project = _project_or_404(session, project_id)
     settings = get_settings()
-    engine = req.engine or settings.aceternal_engine
-    model = req.model or (settings.ollama_model if engine == "ollama" else settings.claude_model)
+    # Default engine: what the user chose at first-run setup, else .env.
+    saved = get_engine_setting()
+    if saved is not None and saved.engine == "demo":
+        raise HTTPException(409, "demo mode: set up an engine to hire agents")
+    default_engine = saved.engine if saved is not None else settings.aceternal_engine
+    engine = req.engine or default_engine
+    saved_model = saved.ollama_model if saved is not None and saved.engine == "ollama" else None
+    model = req.model or (saved_model or settings.ollama_model if engine == "ollama" else settings.claude_model)
     agent = Agent(id=uuid.uuid4().hex[:12], project_id=project.id, name=req.name.strip(), role=req.role,
                   engine=engine, model=model, session_id=str(uuid.uuid4()))
     session.add(agent)

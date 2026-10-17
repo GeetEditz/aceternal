@@ -1,4 +1,5 @@
-import { create } from "zustand";
+import { createContext, useContext } from "react";
+import { createStore, useStore, type StoreApi } from "zustand";
 import type { AceternalEvent } from "@/types/events";
 import { applyEvent, arrived, emptyOffice, removeAgent, type OfficeState } from "./model";
 
@@ -16,7 +17,7 @@ function isFresh(timestamp: string, nowWall: number): boolean {
   return Number.isNaN(t) || nowWall - t < LIVE_WINDOW_MS;
 }
 
-interface OfficeStore {
+export interface OfficeStore {
   runId: string | null;
   cursor: number; // how many of the run's events are applied
   office: OfficeState;
@@ -26,21 +27,32 @@ interface OfficeStore {
   departed: (id: string) => void;
 }
 
-export const useOffice = create<OfficeStore>((set, get) => ({
-  runId: null,
-  cursor: 0,
-  office: emptyOffice(),
-  reset: (runId) => set({ runId, cursor: 0, office: emptyOffice() }),
-  ingest: (runId, events, now) => {
-    const { cursor, office } = get();
-    if (get().runId !== runId || events.length <= cursor) return;
-    const fresh = events.slice(cursor);
-    const smallBatch = fresh.length <= CATCH_UP_BATCH;
-    const wall = Date.now();
-    let next = office;
-    for (const e of fresh) next = applyEvent(next, e, smallBatch && isFresh(e.timestamp, wall), now);
-    set({ office: next, cursor: events.length });
-  },
-  arrived: (id) => set((s) => ({ office: arrived(s.office, id) })),
-  departed: (id) => set((s) => ({ office: removeAgent(s.office, id) })),
-}));
+/** One store per office canvas, so Race mode can show two offices side by side. */
+export function createOfficeStore(): StoreApi<OfficeStore> {
+  return createStore<OfficeStore>((set, get) => ({
+    runId: null,
+    cursor: 0,
+    office: emptyOffice(),
+    reset: (runId) => set({ runId, cursor: 0, office: emptyOffice() }),
+    ingest: (runId, events, now) => {
+      const { cursor, office } = get();
+      if (get().runId !== runId || events.length <= cursor) return;
+      const fresh = events.slice(cursor);
+      const smallBatch = fresh.length <= CATCH_UP_BATCH;
+      const wall = Date.now();
+      let next = office;
+      for (const e of fresh) next = applyEvent(next, e, smallBatch && isFresh(e.timestamp, wall), now);
+      set({ office: next, cursor: events.length });
+    },
+    arrived: (id) => set((s) => ({ office: arrived(s.office, id) })),
+    departed: (id) => set((s) => ({ office: removeAgent(s.office, id) })),
+  }));
+}
+
+export const OfficeStoreContext = createContext<StoreApi<OfficeStore> | null>(null);
+
+export function useOffice<T>(selector: (s: OfficeStore) => T): T {
+  const store = useContext(OfficeStoreContext);
+  if (!store) throw new Error("useOffice must be used inside an OfficeCanvas");
+  return useStore(store, selector);
+}

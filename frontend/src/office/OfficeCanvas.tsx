@@ -1,10 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { ContactShadows, OrbitControls } from "@react-three/drei";
 import { useRunStore } from "@/store/runStore";
 import { ROOM } from "./layout";
 import { officeMaterials } from "./materials";
-import { useOffice } from "./officeStore";
+import { createOfficeStore, OfficeStoreContext, useOffice } from "./officeStore";
 import { StudioScene } from "./StudioScene";
 
 /** Feeds new events from the run's stream into the office model, once per frame. */
@@ -48,6 +48,7 @@ export function OfficeCanvas({
   onSelect: (id: string) => void;
 }) {
   const palette = officeMaterials().palette;
+  const [store] = useState(createOfficeStore);
   return (
     <Canvas
       orthographic
@@ -57,6 +58,8 @@ export function OfficeCanvas({
       gl={{ antialias: true }}
       onPointerMissed={() => document.body.style.removeProperty("cursor")}
     >
+      {/* R3F v8 does not bridge outer React context into the canvas, so provide it inside. */}
+      <OfficeStoreContext.Provider value={store}>
       <color attach="background" args={[palette.background]} />
       <Driver runId={runId} />
       <FitZoom />
@@ -78,6 +81,7 @@ export function OfficeCanvas({
         maxZoom={140}
         enableDamping
       />
+      </OfficeStoreContext.Provider>
     </Canvas>
   );
 }

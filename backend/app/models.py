@@ -105,3 +105,11 @@ class Agent(SQLModel, table=True):
     def ref(self) -> dict[str, str]:
         """The AgentRef used in every event about this agent."""
         return {"id": self.id, "role": self.role, "name": self.name}
+
+
+class AppSetting(SQLModel, table=True):
+    """Small key/value store for app-wide choices (e.g. the engine picked at first run)."""
+
+    key: str = Field(primary_key=True)
+    value_json: str
+    updated_at: datetime = Field(default_factory=utcnow)

@@ -1,0 +1,201 @@
+"""First-run engine setup checks (spec 3B): Claude Code CLI, login, Ollama, models, a test turn.
+
+Safety: nothing here installs anything. Install commands are only *returned* for
+the UI to show with a Copy button. The single action the app takes itself is
+pulling an Ollama model when the user clicks Download. Login status is reduced
+to a yes/no: no account details or credentials ever leave this module.
+"""
+
+import asyncio
+import json
+import platform
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+import httpx
+
+from app.claude_runner import TurnSpec, run_turn
+
+Status = Literal["ok", "missing", "outdated", "error"]
+OS = Literal["windows", "macos", "linux"]
+
+TEST_PROMPT = "Reply with only: OK"
+
+
+@dataclass
+class SetupEnv:
+    """Everything the checks touch; tests swap in fakes."""
+
+    claude_cmd: list[str] | None
+    ollama_url: str
+    ollama_min_version: str
+    claude_model: str
+    work_dir: Path
+    transport: httpx.AsyncBaseTransport | None = None
+    test_timeout_s: float = 180
+
+    def http(self, timeout: float = 4) -> httpx.AsyncClient:
+        return httpx.AsyncClient(base_url=self.ollama_url, timeout=timeout, transport=self.transport)
+
+
+def detect_os() -> OS:
+    system = platform.system().lower()
+    return "windows" if system.startswith("win") else "macos" if system == "darwin" else "linux"
+
+
+# Official commands (code.claude.com/docs/en/setup, ollama.com/download), shown, never run.
+CLAUDE_INSTALL: dict[OS, list[dict[str, str]]] = {
+    "windows": [
+        {"label": "PowerShell", "command": "irm https://claude.ai/install.ps1 | iex"},
+        {"label": "Command Prompt (CMD)",
+         "command": "curl -fsSL https://claude.ai/install.cmd -o install.cmd && install.cmd && del install.cmd"},
+        {"label": "or WinGet", "command": "winget install Anthropic.ClaudeCode"},
+    ],
+    "macos": [
+        {"label": "Terminal", "command": "curl -fsSL https://claude.ai/install.sh | bash"},
+        {"label": "or Homebrew", "command": "brew install --cask claude-code"},
+    ],
+    "linux": [{"label": "Terminal", "command": "curl -fsSL https://claude.ai/install.sh | bash"}],
+}
+CLAUDE_LOGIN = {"label": "Terminal", "command": "claude"}
+OLLAMA_INSTALL: dict[OS, list[dict[str, str]]] = {
+    "windows": [{"label": "Download the installer", "url": "https://ollama.com/download/OllamaSetup.exe"}],
+    "macos": [{"label": "Download the app", "url": "https://ollama.com/download/Ollama.dmg"}],
+    "linux": [{"label": "Terminal", "command": "curl -fsSL https://ollama.com/install.sh | sh"}],
+}
+
+# Verified on ollama.com/library (2026-10). Sizes are download sizes; RAM is a rough guide.
+# Ollama's Claude Code guide asks for a 64k+ context window, so models are listed
+# best-fit first; qwen2.5-coder (32K max) is kept only as a small-machine fallback.
+RECOMMENDED_MODELS = [
+    {"name": "gpt-oss:20b", "size": "14 GB", "ram": "16 GB+ RAM", "context": "128K",
+     "note": "Recommended: enough context for Claude Code, good balance of quality and speed."},
+    {"name": "qwen3-coder:30b", "size": "19 GB", "ram": "24-32 GB RAM or a strong GPU", "context": "256K",
+     "note": "Strongest local coder; needs a powerful machine."},
+    {"name": "qwen2.5-coder:7b", "size": "4.7 GB", "ram": "8 GB+ RAM", "context": "32K",
+     "note": "Small machines only: below the 64K context Claude Code needs, so turns may be very slow or time out."},
+]
+
+
+def parse_version(text: str) -> tuple[int, ...] | None:
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", text)
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+async def _run(cmd: list[str], timeout: float = 20) -> subprocess.CompletedProcess[str]:
+    return await asyncio.to_thread(
+        subprocess.run, cmd, capture_output=True, text=True, timeout=timeout,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+
+# --- Claude Code -----------------------------------------------------------------
+
+
+async def check_cli(env: SetupEnv) -> dict[str, Any]:
+    if not env.claude_cmd:
+        return {"status": "missing", "detail": "Claude Code CLI not found on PATH"}
+    try:
+        out = await _run([*env.claude_cmd, "--version"])
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"status": "missing", "detail": f"could not run claude: {exc}"}
+    version = parse_version(out.stdout)
+    if out.returncode != 0 or version is None:
+        return {"status": "error", "detail": (out.stderr or out.stdout).strip()[:200] or "unexpected output"}
+    return {"status": "ok", "version": ".".join(map(str, version)), "detail": out.stdout.strip()[:120]}
+
+
+async def check_auth(env: SetupEnv) -> dict[str, Any]:
+    if not env.claude_cmd:
+        return {"status": "missing", "detail": "Install Claude Code first"}
+    try:
+        out = await _run([*env.claude_cmd, "auth", "status"])
+        logged_in = bool(json.loads(out.stdout).get("loggedIn"))
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, AttributeError):
+        return {"status": "error", "detail": "could not read login status"}
+    # Only a yes/no leaves this function: never account names, emails or tokens.
+    return {"status": "ok" if logged_in else "missing",
+            "detail": "Logged in" if logged_in else "Not logged in"}
+
+
+# --- Ollama ------------------------------------------------------------------------
+
+
+async def check_ollama(env: SetupEnv) -> dict[str, Any]:
+    try:
+        async with env.http() as client:
+            res = await client.get("/api/version")
+            res.raise_for_status()
+            version_text = str(res.json().get("version", ""))
+    except (httpx.HTTPError, ValueError):
+        return {"status": "missing", "url": env.ollama_url, "detail": f"Ollama is not reachable at {env.ollama_url}"}
+    version = parse_version(version_text)
+    minimum = parse_version(env.ollama_min_version) or (0, 0, 0)
+    if version is None or version < minimum:
+        return {"status": "outdated", "url": env.ollama_url, "version": version_text,
+                "detail": f"Ollama {version_text or '?'} is older than {env.ollama_min_version}"}
+    return {"status": "ok", "url": env.ollama_url, "version": version_text, "detail": f"Ollama {version_text}"}
+
+
+async def list_models(env: SetupEnv) -> dict[str, Any]:
+    try:
+        async with env.http() as client:
+            res = await client.get("/api/tags")
+            res.raise_for_status()
+            models = res.json().get("models", [])
+    except (httpx.HTTPError, ValueError):
+        return {"status": "error", "models": [], "detail": "Ollama is not reachable"}
+    items = [{"name": m.get("name") or m.get("model"), "size": m.get("size")} for m in models]
+    return {"status": "ok" if items else "missing", "models": items,
+            "detail": f"{len(items)} model(s) downloaded" if items else "No models downloaded yet"}
+
+
+async def pull_model(env: SetupEnv, model: str) -> AsyncIterator[bytes]:
+    """Proxy Ollama's streamed /api/pull progress as JSON lines (the only action we take)."""
+    try:
+        async with env.http(timeout=None) as client, client.stream("POST", "/api/pull", json={"model": model}) as res:
+            if res.status_code != 200:
+                yield (json.dumps({"error": f"Ollama returned {res.status_code}"}) + "\n").encode()
+                return
+            async for line in res.aiter_lines():
+                if line.strip():
+                    yield (line.strip() + "\n").encode()
+    except httpx.HTTPError as exc:
+        yield (json.dumps({"error": f"pull failed: {exc}"}) + "\n").encode()
+
+
+# --- Test turn ---------------------------------------------------------------------
+
+
+async def test_turn(env: SetupEnv, engine: Literal["claude", "ollama"], model: str | None) -> dict[str, Any]:
+    if not env.claude_cmd:
+        return {"status": "missing", "detail": "Install Claude Code first"}
+    if engine == "ollama" and not model:
+        return {"status": "missing", "detail": "Pick a model first"}
+    env.work_dir.mkdir(parents=True, exist_ok=True)
+    cwd = Path(tempfile.mkdtemp(prefix="setup-test-", dir=env.work_dir))
+    spec = TurnSpec(
+        prompt=TEST_PROMPT, cwd=cwd, session_id=str(uuid.uuid4()), resume=False,
+        model=model if engine == "ollama" and model else env.claude_model,
+        engine=engine, tools=(), timeout_s=env.test_timeout_s, ollama_base_url=env.ollama_url,
+    )
+    started = time.monotonic()
+
+    async def ignore(_: dict[str, Any]) -> None:
+        return None
+
+    result = await run_turn(spec, ignore, claude_cmd=env.claude_cmd)
+    shutil.rmtree(cwd, ignore_errors=True)
+    seconds = round(time.monotonic() - started, 1)
+    if not result.ok:
+        return {"status": "error", "detail": result.error or "the test turn failed", "seconds": seconds}
+    return {"status": "ok", "reply": result.text.strip()[:200], "seconds": seconds,
+            "detail": f"Replied in {seconds}s"}

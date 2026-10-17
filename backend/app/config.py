@@ -7,6 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -22,7 +23,12 @@ class Settings(BaseSettings):
     # --- Agent engine (Section 3A) ---
     aceternal_engine: Literal["claude", "ollama"] = "claude"
     claude_model: str = "sonnet"
-    ollama_base_url: str = "http://localhost:11434"
+    # OLLAMA_URL (spec 3B) or OLLAMA_BASE_URL
+    ollama_base_url: str = Field("http://localhost:11434", validation_alias=AliasChoices("ollama_url", "ollama_base_url"))
+    # Oldest Ollama with the Anthropic-compatible API Claude Code needs.
+    ollama_min_version: str = "0.14.0"
+    # Folder served at / in production (`npm run build` output); missing = dev mode.
+    frontend_dist: Path = REPO_ROOT / "frontend" / "dist"
     ollama_model: str = "qwen3-coder"
 
     # --- Safety limits (Section 2.8) ---

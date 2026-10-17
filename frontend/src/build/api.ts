@@ -27,6 +27,18 @@ export interface Agent {
   busy: boolean;
 }
 
+export interface RunInfo {
+  id: string;
+  task: string;
+  mode: "waterfall" | "agile";
+  kind: "live" | "fake" | "replay";
+  status: string;
+  speed: number;
+  replay_of: string | null;
+  race_id: string | null;
+  created_at: string;
+}
+
 export interface DirListing {
   path: string;
   parent: string | null;
@@ -62,6 +74,12 @@ const post = <T>(url: string, body: unknown = {}) => request<T>(url, { method: "
 export const api = {
   health: () => request<Health>("/api/health"),
   projects: () => request<Project[]>("/api/projects"),
+  project: (id: string) => request<Project>(`/api/projects/${id}`),
+  runs: (raceId?: string) => request<RunInfo[]>(`/api/runs${raceId ? `?race_id=${encodeURIComponent(raceId)}` : ""}`),
+  run: (id: string) => request<RunInfo>(`/api/runs/${id}`),
+  fakeRun: (mode: "waterfall" | "agile", speed: number) => post<RunInfo>("/api/fake/runs", { mode, speed }),
+  fakeRace: (speed: number) => post<{ race_id: string; waterfall: RunInfo; agile: RunInfo }>("/api/fake/race", { speed }),
+  replay: (runId: string, speed: number) => post<RunInfo>(`/api/runs/${runId}/replay`, { speed }),
   createProject: (name: string, parent_dir?: string) => post<Project>("/api/projects", { name, parent_dir }),
   openProject: (path: string) => post<Project>("/api/projects/open", { path }),
   dirs: (path?: string) => request<DirListing>(`/api/fs/dirs${path ? `?path=${encodeURIComponent(path)}` : ""}`),

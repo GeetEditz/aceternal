@@ -117,3 +117,11 @@ def test_race_starts_both_modes_for_the_same_task(client: TestClient) -> None:
     for run in (wf, ag):
         events = wait_completed(client, run["id"])
         assert events[0]["payload"]["task"] == "Bank account system"
+
+
+def test_runs_filter_by_race_and_hide_build_channels(client: TestClient) -> None:
+    res = client.post("/api/fake/race", json={"seed": 1}).json()
+    race = client.get("/api/runs", params={"race_id": res["race_id"]}).json()
+    assert {r["mode"] for r in race} == {"waterfall", "agile"}
+    assert client.get(f"/api/runs/{res['waterfall']['id']}").json()["race_id"] == res["race_id"]
+    assert client.get("/api/runs/nope").status_code == 404

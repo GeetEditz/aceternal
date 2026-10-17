@@ -1,40 +1,25 @@
 import { create } from "zustand";
 import { api, type Agent, type Health, type Project } from "@/build/api";
 
+/**
+ * Build Mode data shared by the layout and the project pages. What is on
+ * screen (which project, which drawer) lives in the URL, not here.
+ */
 interface BuildState {
   health: Health | null;
   projects: Project[];
   project: Project | null;
   agents: Agent[];
+  /** Who the input bar talks to (defaults to Ace). */
   selectedAgentId: string | null;
-  drawerOpen: boolean;
   error: string | null;
 
-  init: () => Promise<void>;
+  loadHealth: () => Promise<void>;
   loadProjects: () => Promise<void>;
-  openProject: (project: Project) => Promise<void>;
+  openProject: (projectId: string) => Promise<Project | null>;
   refreshAgents: () => Promise<void>;
   selectAgent: (agentId: string | null) => void;
-  setDrawerOpen: (open: boolean) => void;
   setError: (error: string | null) => void;
-}
-
-const LAST_PROJECT_KEY = "aceternal.lastProject";
-
-function remember(projectId: string): void {
-  try {
-    localStorage.setItem(LAST_PROJECT_KEY, projectId);
-  } catch {
-    /* storage unavailable */
-  }
-}
-
-function recall(): string | null {
-  try {
-    return localStorage.getItem(LAST_PROJECT_KEY);
-  } catch {
-    return null;
-  }
 }
 
 export const useBuildStore = create<BuildState>((set, get) => ({
@@ -43,15 +28,14 @@ export const useBuildStore = create<BuildState>((set, get) => ({
   project: null,
   agents: [],
   selectedAgentId: null,
-  drawerOpen: false,
   error: null,
 
-  init: async () => {
-    api.health().then((health) => set({ health })).catch(() => set({ error: "Backend unreachable on :8000" }));
-    await get().loadProjects();
-    const last = recall();
-    const project = get().projects.find((p) => p.id === last);
-    if (project) await get().openProject(project);
+  loadHealth: async () => {
+    try {
+      set({ health: await api.health() });
+    } catch {
+      set({ error: "Backend unreachable on :8000" });
+    }
   },
 
   loadProjects: async () => {
@@ -62,12 +46,20 @@ export const useBuildStore = create<BuildState>((set, get) => ({
     }
   },
 
-  openProject: async (project) => {
-    remember(project.id);
-    set({ project, agents: [], selectedAgentId: null, drawerOpen: false });
+  openProject: async (projectId) => {
+    if (get().project?.id === projectId) return get().project;
+    let project = get().projects.find((p) => p.id === projectId) ?? null;
+    if (!project) {
+      try {
+        project = await api.project(projectId);
+      } catch {
+        set({ project: null, agents: [] });
+        return null;
+      }
+    }
+    set({ project, agents: [], selectedAgentId: null });
     await get().refreshAgents();
-    const first = get().agents[0];
-    if (first) set({ selectedAgentId: first.id });
+    return project;
   },
 
   refreshAgents: async () => {
@@ -87,6 +79,5 @@ export const useBuildStore = create<BuildState>((set, get) => ({
   },
 
   selectAgent: (selectedAgentId) => set({ selectedAgentId }),
-  setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
   setError: (error) => set({ error }),
 }));

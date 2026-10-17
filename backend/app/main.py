@@ -14,12 +14,14 @@ from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 from sqlmodel import Session, col, select
 
 from app import __version__
 from app.config import get_settings
 from app.build.api import router as build_router
+from app.setup.api import router as setup_router
 from app.build.supervisor import AgentSupervisor
 from app.claude_runner import find_claude
 from app.db import get_engine, get_session, init_db
@@ -69,6 +71,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(build_router)
+app.include_router(setup_router)
 
 
 # ---------------------------------------------------------------------------
@@ -236,8 +239,20 @@ async def replay_run(run_id: str, req: ReplayRequest, session: Session = Depends
 
 
 @app.get("/api/runs", response_model=list[Run])
-def list_runs(session: Session = Depends(get_session)) -> list[Run]:
-    return list(session.exec(select(Run).order_by(col(Run.created_at).desc())).all())
+def list_runs(race_id: str | None = None, session: Session = Depends(get_session)) -> list[Run]:
+    """All runs except Build Mode project channels (those are listed as projects)."""
+    query = select(Run).where(Run.kind != "build").order_by(col(Run.created_at).desc())
+    if race_id:
+        query = query.where(Run.race_id == race_id)
+    return list(session.exec(query).all())
+
+
+@app.get("/api/runs/{run_id}", response_model=Run)
+def get_run(run_id: str, session: Session = Depends(get_session)) -> Run:
+    run = session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(404, "run not found")
+    return run
 
 
 @app.get("/api/runs/{run_id}/events")
@@ -298,3 +313,24 @@ async def run_stream(websocket: WebSocket, run_id: str) -> None:
         pass
     finally:
         broadcaster.unsubscribe(run_id, queue)
+
+
+# ---------------------------------------------------------------------------
+# Production: serve the built frontend, with an SPA fallback so deep links
+# (e.g. /projects/abc/agents/xyz) load index.html and the client router takes over.
+# Registered last, so /api and /ws routes always win.
+# ---------------------------------------------------------------------------
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def spa_fallback(full_path: str) -> FileResponse:
+    if full_path.startswith(("api/", "ws/")) or full_path in ("api", "ws"):
+        raise HTTPException(404, "not found")
+    dist = get_settings().frontend_dist.resolve()
+    index = dist / "index.html"
+    if not index.is_file():
+        raise HTTPException(404, "frontend not built (run `npm run build` in frontend/)")
+    asset = (dist / full_path).resolve()
+    if full_path and asset.is_file() and asset.is_relative_to(dist):
+        return FileResponse(asset)
+    return FileResponse(index)
