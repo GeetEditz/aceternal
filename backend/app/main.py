@@ -21,6 +21,7 @@ from sqlmodel import Session, col, select
 from app import __version__
 from app.config import get_settings
 from app.build.api import router as build_router
+from app.build.tasks import router as tasks_router
 from app.setup.api import router as setup_router
 from app.build.supervisor import AgentSupervisor
 from app.claude_runner import find_claude
@@ -71,6 +72,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(build_router)
+app.include_router(tasks_router)
 app.include_router(setup_router)
 
 

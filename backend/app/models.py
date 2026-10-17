@@ -113,3 +113,19 @@ class AppSetting(SQLModel, table=True):
     key: str = Field(primary_key=True)
     value_json: str
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class Task(SQLModel, table=True):
+    """A card on the project's task board (Section 14.4)."""
+
+    id: str = Field(primary_key=True)
+    project_id: str = Field(foreign_key="project.id", index=True)
+    title: str
+    description: str = ""
+    status: str = "todo"  # todo | doing | done
+    assignee_id: str | None = Field(default=None, foreign_key="agent.id")
+    depends_on_json: str = "[]"  # list of task ids
+    order: float = 0.0  # position within its column
+    created_by: str = "manager"  # "manager" or an agent id
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)

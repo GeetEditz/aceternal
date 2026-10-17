@@ -8,13 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
-from app.build.projects import ProjectError, create_project, open_project
+from app.build.projects import ProjectError, create_project, open_project, remove_aceternal_dir
 from app.build.supervisor import AgentSupervisor
 from app.config import get_settings
 from app.db import get_session
 from app.events import broadcaster
 from app.setup.store import get_engine_setting
-from app.models import Agent, Project, utcnow
+from app.models import Agent, EventRecord, Project, Run, Task, utcnow
 
 router = APIRouter(prefix="/api")
 
@@ -62,6 +62,36 @@ def open_existing(req: OpenProjectRequest, session: Session = Depends(get_sessio
         return open_project(session, req.path)
     except ProjectError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@router.delete("/projects/{project_id}")
+async def delete_project(project_id: str, session: Session = Depends(get_session),
+                         supervisor: AgentSupervisor = Depends(get_supervisor)) -> dict[str, object]:
+    """Remove a project from Aceternal: its agents, sessions, tasks and history.
+
+    The project's files on disk are never touched; only Aceternal's own
+    `.aceternal/` folder inside it is removed.
+    """
+    project = _project_or_404(session, project_id)
+    agents = session.exec(select(Agent).where(Agent.project_id == project_id)).all()
+    for agent in agents:
+        supervisor.stop(agent.id)
+    for task in session.exec(select(Task).where(Task.project_id == project_id)).all():
+        session.delete(task)
+    session.commit()
+    for agent in agents:
+        session.delete(agent)
+    for record in session.exec(select(EventRecord).where(EventRecord.run_id == project.run_id)).all():
+        session.delete(record)
+    run = session.get(Run, project.run_id)
+    path = project.path
+    session.delete(project)
+    session.commit()
+    if run is not None:
+        session.delete(run)
+        session.commit()
+    remove_aceternal_dir(Path(path))
+    return {"deleted": True, "files_kept": path}
 
 
 @router.get("/projects/{project_id}", response_model=Project)

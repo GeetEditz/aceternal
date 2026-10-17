@@ -31,18 +31,36 @@ export interface OfficeAgent {
   activity: string | null;
 }
 
+/** A sticky note on the board wall: To do / Doing / Done. */
+export interface BoardNote {
+  id: string;
+  title: string;
+  column: "todo" | "doing" | "done";
+  /** Role of the assignee, for the note's colour stripe. */
+  role: AgentRef["role"] | null;
+  order: number;
+}
+
 export interface OfficeState {
   mode: ProcessMode | "build" | null;
   phase: string | null;
   agents: Record<string, OfficeAgent>;
   outcome: "success" | "failed" | "stopped" | null;
+  board: Record<string, BoardNote>;
 }
 
 export const BUBBLE_MS = 4500;
 export const MOOD_MS = 2600;
 const BUBBLE_CHARS = 90;
 
-export const emptyOffice = (): OfficeState => ({ mode: null, phase: null, agents: {}, outcome: null });
+export const emptyOffice = (): OfficeState => ({ mode: null, phase: null, agents: {}, outcome: null, board: {} });
+
+/** Board column for a task or backlog status (older five-column names fold in). */
+export function boardColumn(status: string): BoardNote["column"] {
+  if (status === "done") return "done";
+  if (status === "doing" || status === "in_progress" || status === "review") return "doing";
+  return "todo";
+}
 
 /** Which piece of equipment a tool lives at (Section 9 "Shared props"). */
 export function propForTool(tool: string): PropId | null {
@@ -116,6 +134,27 @@ export function applyEvent(prev: OfficeState, e: AceternalEvent, live: boolean, 
       break;
     case "phase_changed":
       state.phase = e.payload.phase;
+      break;
+    case "task_created":
+    case "task_updated": {
+      const t = e.payload.task;
+      state.board = {
+        ...state.board,
+        [t.id]: { id: t.id, title: t.title, column: boardColumn(t.status), role: t.assignee?.role ?? null, order: t.order },
+      };
+      break;
+    }
+    case "task_deleted": {
+      const board = { ...state.board };
+      delete board[e.payload.id];
+      state.board = board;
+      break;
+    }
+    case "backlog_updated":
+      // Experiment Mode (Agile): the sprint backlog drives the same wall.
+      state.board = Object.fromEntries(
+        e.payload.items.map((i) => [i.id, { id: i.id, title: `${i.id} ${i.title}`, column: boardColumn(i.status), role: null, order: i.priority }]),
+      );
       break;
     case "agent_hired":
       state.mode ??= "build";

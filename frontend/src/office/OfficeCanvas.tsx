@@ -194,12 +194,15 @@ export function OfficeCanvas({
   selectedId,
   onSelect,
   focusId = null,
+  onOpenBoard,
 }: {
   runId: string;
   selectedId: string | null;
   onSelect: (id: string) => void;
   /** Agent the camera should fly to (e.g. the open drawer's agent). */
   focusId?: string | null;
+  /** Clicking the board wall (e.g. opens the task board route). */
+  onOpenBoard?: () => void;
 }) {
   const p = palette2();
   const [store] = useState(createOfficeStore);
@@ -252,7 +255,7 @@ export function OfficeCanvas({
             <Suspense fallback={null}>
               <Environment files="/assets/hdri/studio.hdr" environmentIntensity={0.6} />
               <SceneBoundary fallback={<StudioScene selectedId={selectedId} onSelect={onSelect} />}>
-                <Studio2 selectedId={selectedId} onSelect={onSelect} />
+                <Studio2 selectedId={selectedId} onSelect={onSelect} onOpenBoard={onOpenBoard} />
               </SceneBoundary>
             </Suspense>
             {!high && <ContactShadows position={[0, 0.003, 0]} scale={[ROOM.width, ROOM.depth]} resolution={512} blur={2.4} far={2} opacity={0.35} />}

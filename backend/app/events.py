@@ -229,6 +229,32 @@ class AgentRemovedPayload(_Model):
     agent: AgentRef
 
 
+def _three_columns(value: Any) -> Any:
+    # Early boards had five columns; old events still replay into three.
+    return {"backlog": "todo", "in_progress": "doing", "review": "doing"}.get(value, value)
+
+
+TaskStatus = Annotated[Literal["todo", "doing", "done"], BeforeValidator(_three_columns)]
+
+
+class TaskView(_Model):
+    id: str
+    title: str
+    description: str
+    status: TaskStatus
+    assignee: AgentRef | None
+    depends_on: list[str]
+    order: float
+
+
+class TaskPayload(_Model):
+    task: TaskView
+
+
+class TaskDeletedPayload(_Model):
+    id: str
+
+
 class SessionEntryPayload(_Model):
     """One line of an agent's live session view (rendered like a terminal)."""
 
@@ -354,6 +380,21 @@ class AgentRemovedEvent(_Envelope):
     payload: AgentRemovedPayload
 
 
+class TaskCreatedEvent(_Envelope):
+    type: Literal["task_created"] = "task_created"
+    payload: TaskPayload
+
+
+class TaskUpdatedEvent(_Envelope):
+    type: Literal["task_updated"] = "task_updated"
+    payload: TaskPayload
+
+
+class TaskDeletedEvent(_Envelope):
+    type: Literal["task_deleted"] = "task_deleted"
+    payload: TaskDeletedPayload
+
+
 class SessionEntryEvent(_Envelope):
     type: Literal["session_entry"] = "session_entry"
     payload: SessionEntryPayload
@@ -381,6 +422,9 @@ Event = Annotated[
         RunCompletedEvent,
         AgentHiredEvent,
         AgentRemovedEvent,
+        TaskCreatedEvent,
+        TaskUpdatedEvent,
+        TaskDeletedEvent,
         SessionEntryEvent,
     ],
     Field(discriminator="type"),

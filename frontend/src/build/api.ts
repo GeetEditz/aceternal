@@ -39,6 +39,9 @@ export interface RunInfo {
   created_at: string;
 }
 
+export type { TaskView } from "@/types/events";
+import type { TaskStatus, TaskView } from "@/types/events";
+
 export interface DirListing {
   path: string;
   parent: string | null;
@@ -89,4 +92,11 @@ export const api = {
   message: (agentId: string, text: string) => post<{ queued: boolean }>(`/api/agents/${agentId}/messages`, { text }),
   stop: (agentId: string) => post<{ stopped: boolean }>(`/api/agents/${agentId}/stop`),
   fire: (agentId: string) => request<{ removed: boolean }>(`/api/agents/${agentId}`, { method: "DELETE" }),
+  tasks: (projectId: string) => request<TaskView[]>(`/api/projects/${projectId}/tasks`),
+  deleteProject: (projectId: string) => request<{ deleted: boolean; files_kept: string }>(`/api/projects/${projectId}`, { method: "DELETE" }),
+  createTask: (projectId: string, body: { title: string; status: TaskStatus; description?: string; assignee_id?: string | null }) =>
+    post<TaskView>(`/api/projects/${projectId}/tasks`, body),
+  updateTask: (taskId: string, body: Partial<{ title: string; description: string; status: TaskStatus; assignee_id: string; order: number }>) =>
+    request<TaskView>(`/api/tasks/${taskId}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteTask: (taskId: string) => request<{ deleted: boolean }>(`/api/tasks/${taskId}`, { method: "DELETE" }),
 };

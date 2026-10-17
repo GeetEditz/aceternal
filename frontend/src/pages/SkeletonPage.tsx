@@ -295,5 +295,10 @@ function describe(e: AceternalEvent): string {
       return `${e.payload.agent.name} left`;
     case "session_entry":
       return `${e.payload.agent.name} ${e.payload.kind}: ${e.payload.text.slice(0, 120)}`;
+    case "task_created":
+    case "task_updated":
+      return `${e.payload.task.title} → ${e.payload.task.status}${e.payload.task.assignee ? ` (${e.payload.task.assignee.name})` : ""}`;
+    case "task_deleted":
+      return e.payload.id;
   }
 }

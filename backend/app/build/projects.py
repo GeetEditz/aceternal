@@ -1,6 +1,7 @@
 """Projects: create a new folder (+ git init) or open an existing one (Section 14.1)."""
 
 import re
+import shutil
 import subprocess
 import uuid
 from pathlib import Path
@@ -30,6 +31,13 @@ def ensure_aceternal_dir(path: Path) -> None:
     gitignore = folder / ".gitignore"
     if not gitignore.exists():
         gitignore.write_text("*\n", encoding="utf-8")
+
+
+def remove_aceternal_dir(path: Path) -> None:
+    """Delete only Aceternal's own folder inside a project; user files stay."""
+    folder = (path / ACETERNAL_DIR).resolve()
+    if folder.name == ACETERNAL_DIR and folder.parent == path.resolve() and folder.is_dir():
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def _register(session: Session, name: str, path: Path) -> Project:

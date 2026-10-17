@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { MeshBasicMaterial, MeshStandardMaterial, type Color, type Texture } from "three";
 import type { AgentStatus } from "@/types/events";
 import { DOOR, LOUNGE, PROPS, ROOM, ringRadius, seat, slotCount, type PropSpot } from "../layout";
@@ -8,7 +8,7 @@ import { Kenney } from "./Kenney";
 import { Monitor } from "./Monitor";
 import { palette2, type PaletteKey } from "./palette2";
 import { Person } from "./Person";
-import { codeScreen, poster, sky, whiteboard, woodFloor } from "./textures";
+import { boardWithNotes, codeScreen, poster, sky, woodFloor } from "./textures";
 
 /**
  * Office v2: the Open Studio as a warm, colourful, lived-in office.
@@ -137,15 +137,35 @@ function Workstation({ index, slots, status }: { index: number; slots: number; s
 
 // --- zones ---------------------------------------------------------------------------
 
-function TaskBoard() {
-  const tex = useMemo(() => whiteboard(), []);
+/** Task board wall: the project's tasks (or a sprint backlog) as sticky notes. Click to open the board. */
+function TaskBoard({ onOpen }: { onOpen?: () => void }) {
+  const p = palette2();
+  const board = useOffice((st) => st.office.board);
+  const key = JSON.stringify(Object.values(board).map((n) => [n.id, n.title, n.column, n.role, n.order]));
+  const tex = useMemo(() => {
+    const notes = Object.values(board)
+      .sort((a, b) => a.order - b.order)
+      .map((n) => ({ title: n.title, column: n.column, stripe: n.role ? p.agentHex[n.role] : null }));
+    return boardWithNotes(notes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => () => tex.dispose(), [tex]);
   const s = PROPS.board;
   return (
-    <group {...place(s)}>
+    <group
+      {...place(s)}
+      onClick={(e) => {
+        if (!onOpen) return;
+        e.stopPropagation();
+        onOpen();
+      }}
+      onPointerOver={() => onOpen && (document.body.style.cursor = "pointer")}
+      onPointerOut={() => (document.body.style.cursor = "")}
+    >
       <Box size={[5.2, 1.7, 0.06]} at={[0, 1.45, 0.03]} material={mat("metalLight", { rough: 0.4, metal: 0.2 })} />
       <mesh position={[0, 1.45, 0.065]}>
-        <planeGeometry args={[5.0, 1.55]} />
-        <meshStandardMaterial map={tex} roughness={0.35} />
+        <planeGeometry args={[5.0, 1.56]} />
+        <meshStandardMaterial map={tex} roughness={0.35} polygonOffset polygonOffsetFactor={-1} />
       </mesh>
       <Box size={[5.0, 0.04, 0.12]} at={[0, 0.6, 0.08]} material={mat("metalLight")} />
     </group>
@@ -288,7 +308,15 @@ function Decor() {
 
 // --- scene ---------------------------------------------------------------------------
 
-export function Studio2({ selectedId, onSelect }: { selectedId: string | null; onSelect: (id: string) => void }) {
+export function Studio2({
+  selectedId,
+  onSelect,
+  onOpenBoard,
+}: {
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onOpenBoard?: () => void;
+}) {
   const p = palette2();
   const agents = useOffice((s) => s.office.agents);
   const list = useMemo(() => Object.values(agents), [agents]);
@@ -309,7 +337,7 @@ export function Studio2({ selectedId, onSelect }: { selectedId: string | null; o
       {Array.from({ length: slots }, (_, i) => (
         <Workstation key={`${slots}-${i}`} index={i} slots={slots} status={statusBySeat.get(i) ?? null} />
       ))}
-      <TaskBoard />
+      <TaskBoard onOpen={onOpenBoard} />
       <FilingCabinets />
       <TestRunner active={busyAt("test_runner")} />
       <QualityScanner active={busyAt("scanner")} />

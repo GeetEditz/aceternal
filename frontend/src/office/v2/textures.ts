@@ -163,3 +163,79 @@ export function sky(): Texture {
     g.globalAlpha = 1;
   });
 }
+
+
+export interface NoteDraw {
+  title: string;
+  column: "todo" | "doing" | "done";
+  /** stripe colour (hex) of the assignee, if any */
+  stripe: string | null;
+}
+
+/**
+ * The board wall with live sticky notes (not cached: redrawn whenever the
+ * task board changes; the caller disposes the previous texture).
+ */
+export function boardWithNotes(notes: NoteDraw[]): CanvasTexture {
+  const p = palette2().hex;
+  const canvas = document.createElement("canvas");
+  canvas.width = 1536;
+  canvas.height = 480;
+  const g = canvas.getContext("2d")!;
+  g.fillStyle = p.paper;
+  g.fillRect(0, 0, 1536, 480);
+  const colW = 512;
+  const cols: NoteDraw["column"][] = ["todo", "doing", "done"];
+  const labels = { todo: "To do", doing: "Doing", done: "Done" };
+  const noteBg = { todo: p.rug, doing: p.lounge, done: p.board };
+  cols.forEach((col, ci) => {
+    const x0 = ci * colW;
+    if (ci > 0) {
+      g.fillStyle = p.metalLight;
+      g.fillRect(x0, 20, 3, 440);
+    }
+    const mine = notes.filter((n) => n.column === col);
+    g.fillStyle = p.ink;
+    g.font = "600 34px Inter, system-ui, sans-serif";
+    g.fillText(`${labels[col]}  ${mine.length || ""}`.trim(), x0 + 28, 58);
+    const shown = mine.slice(0, 6);
+    shown.forEach((n, i) => {
+      const nx = x0 + 28 + (i % 2) * 236;
+      const ny = 86 + Math.floor(i / 2) * 124;
+      g.fillStyle = noteBg[col];
+      g.fillRect(nx, ny, 220, 108);
+      if (n.stripe) {
+        g.fillStyle = n.stripe;
+        g.fillRect(nx, ny, 220, 9);
+      }
+      g.fillStyle = p.ink;
+      g.font = "500 22px Inter, system-ui, sans-serif";
+      // wrap the title into at most 3 lines
+      const words = n.title.split(/\s+/);
+      let line = "";
+      let ly = ny + 40;
+      let lines = 0;
+      for (const w of words) {
+        const test = line ? `${line} ${w}` : w;
+        if (g.measureText(test).width > 196 && line) {
+          g.fillText(line, nx + 12, ly);
+          ly += 26;
+          line = w;
+          if (++lines === 2) break;
+        } else line = test;
+      }
+      if (lines < 3 && line) g.fillText(lines === 2 ? `${line}…` : line, nx + 12, ly);
+    });
+    if (mine.length > shown.length) {
+      g.fillStyle = p.ink;
+      g.globalAlpha = 0.55;
+      g.font = "500 22px Inter, system-ui, sans-serif";
+      g.fillText(`+${mine.length - shown.length} more`, x0 + 28, 462);
+      g.globalAlpha = 1;
+    }
+  });
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}

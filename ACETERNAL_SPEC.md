@@ -462,7 +462,7 @@ Goal: a local-first harness where the user builds **any real project** with a te
 - Cap on concurrently running agents (default 3) so the laptop and usage limits survive.
 
 ### 14.4 Task board
-- Kanban: Backlog → To Do → In Progress → Review → Done, with dependencies and assignee.
+- Kanban with three columns: **To do → Doing → Done**, with dependencies and assignee. Every change is a `task_created` / `task_updated` / `task_deleted` event.
 - In the office it is the sprint board wall (Agile) or a per-floor clipboard (Waterfall). In the 2D UI it is a full board the user can also edit by dragging.
 
 ### 14.5 Safety and approvals

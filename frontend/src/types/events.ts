@@ -169,6 +169,31 @@ export interface AgentRemovedPayload {
   agent: AgentRef;
 }
 
+export type TaskStatus = "todo" | "doing" | "done";
+export const TASK_COLUMNS: { status: TaskStatus; label: string }[] = [
+  { status: "todo", label: "To do" },
+  { status: "doing", label: "Doing" },
+  { status: "done", label: "Done" },
+];
+
+export interface TaskView {
+  id: string;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  assignee: AgentRef | null;
+  depends_on: string[];
+  order: number;
+}
+
+export interface TaskPayload {
+  task: TaskView;
+}
+
+export interface TaskDeletedPayload {
+  id: string;
+}
+
 export interface SessionEntryPayload {
   agent: AgentRef;
   kind: SessionEntryKind;
@@ -203,6 +228,9 @@ export interface EventPayloadMap {
   run_completed: RunCompletedPayload;
   agent_hired: AgentHiredPayload;
   agent_removed: AgentRemovedPayload;
+  task_created: TaskPayload;
+  task_updated: TaskPayload;
+  task_deleted: TaskDeletedPayload;
   session_entry: SessionEntryPayload;
 }
 

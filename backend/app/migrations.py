@@ -9,7 +9,7 @@ import json
 from sqlalchemy import Engine, inspect, text
 from sqlmodel import Session, col, select
 
-from app.models import Agent, EventRecord
+from app.models import Agent, EventRecord, Task
 
 # (table, column, SQL type + default)
 ADDED_COLUMNS = [
@@ -23,6 +23,19 @@ def add_missing_columns(engine: Engine) -> None:
         for table, column, ddl in ADDED_COLUMNS:
             if table in insp.get_table_names() and column not in {c["name"] for c in insp.get_columns(table)}:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+
+
+def migrate_task_statuses(engine: Engine) -> int:
+    """The board went from five columns to three: backlog -> todo, in_progress/review -> doing."""
+    mapping = {"backlog": "todo", "in_progress": "doing", "review": "doing"}
+    changed = 0
+    with Session(engine) as session:
+        for task in session.exec(select(Task).where(col(Task.status).in_(list(mapping)))).all():
+            task.status = mapping[task.status]
+            session.add(task)
+            changed += 1
+        session.commit()
+    return changed
 
 
 def migrate_legacy_build_events(engine: Engine) -> int:

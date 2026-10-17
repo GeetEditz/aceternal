@@ -89,4 +89,20 @@ describe("office model", () => {
     expect(bubbleText("# **Done** with `x`")).toBe("Done with x");
     expect(bubbleText("a".repeat(200)).length).toBe(90);
   });
+
+  it("the board wall follows task events (To do / Doing / Done)", () => {
+    const task = (id: string, status: string) => ({ id, title: id, description: "", status: status as never, assignee: ace, depends_on: [], order: 0 });
+    let s = fold([ev("task_created", { task: task("t1", "todo") }), ev("task_created", { task: task("t2", "doing") })]);
+    expect(s.board.t1!.column).toBe("todo");
+    expect(s.board.t2!.column).toBe("doing");
+    expect(s.board.t2!.role).toBe("ace");
+    s = fold([ev("task_updated", { task: task("t1", "done") }), ev("task_deleted", { id: "t2" })], true, s);
+    expect(s.board.t1!.column).toBe("done");
+    expect(s.board.t2).toBeUndefined();
+  });
+
+  it("an Agile sprint backlog drives the same wall", () => {
+    const s = fold([ev("backlog_updated", { items: [{ id: "B1", title: "Catalogue", status: "doing", priority: 1 }, { id: "B2", title: "Members", status: "todo", priority: 2 }] })]);
+    expect(Object.values(s.board).map((n) => n.column)).toEqual(["doing", "todo"]);
+  });
 });

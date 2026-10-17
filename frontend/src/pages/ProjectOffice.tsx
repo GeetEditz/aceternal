@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, Outlet, useLocation, useMatch, useNavigate, useOutletContext, useParams } from "react-router";
-import { PanelRight, Plus } from "lucide-react";
+import { PanelRight, Plus, Settings2 } from "lucide-react";
 import type { Agent, Project } from "@/build/api";
 import { sessionLines } from "@/build/session";
 import { loadSettings, rememberProject } from "@/app/settings";
@@ -14,6 +14,8 @@ import { AgentDrawer } from "@/panels/AgentDrawer";
 import { HireAgentDialog } from "@/panels/HireAgentDialog";
 import { InputBar } from "@/panels/InputBar";
 import { LiveFeed } from "@/panels/LiveFeed";
+import { RemoveProjectDialog } from "@/panels/RemoveProjectDialog";
+import { TaskBoardPanel } from "@/panels/TaskBoardPanel";
 import { TeamStrip } from "@/panels/TeamStrip";
 import { useBuildStore } from "@/store/buildStore";
 import { useRunStore } from "@/store/runStore";
@@ -40,6 +42,7 @@ export function ProjectOffice() {
   const [feed, setFeed] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   const [hire, setHire] = useState(false);
   const [demo, setDemo] = useState(false);
+  const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
     setMissing(false);
@@ -97,7 +100,10 @@ export function ProjectOffice() {
         <div className="flex h-10 shrink-0 items-center gap-4 border-b px-4">
           <span className="font-medium">{project.name}</span>
           <ProjectTabs projectId={project.id} />
-          <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={() => setFeed(!feed)} aria-label="Toggle live feed">
+          <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={() => setRemoving(true)} aria-label="Project settings" title="Project settings">
+            <Settings2 />
+          </Button>
+          <Button variant="ghost" size="icon-sm" onClick={() => setFeed(!feed)} aria-label="Toggle live feed">
             <PanelRight />
           </Button>
         </div>
@@ -113,6 +119,7 @@ export function ProjectOffice() {
             selectedId={selected?.id ?? null}
             focusId={focusId}
             onSelect={(id) => navigate(`/projects/${project.id}/agents/${id}`)}
+            onOpenBoard={() => navigate(`/projects/${project.id}/tasks`)}
           />
           {b.agents.length === 0 && !demo && (
             <div className="pointer-events-none absolute inset-0 flex items-end justify-center pb-10">
@@ -163,6 +170,7 @@ export function ProjectOffice() {
         onOpenChange={setHire}
         onHired={(a) => void b.refreshAgents().then(() => b.selectAgent(a.id))}
       />
+      <RemoveProjectDialog project={project} open={removing} onOpenChange={setRemoving} />
       <Outlet context={{ project, agents: b.agents, events } satisfies OfficeContext} />
     </div>
   );
@@ -226,17 +234,23 @@ function PlaceholderSheet({ title, body, onClose }: { title: string; body: strin
   );
 }
 
-/** /projects/:projectId/tasks (the full board arrives with H2). */
+/** /projects/:projectId/tasks: the editable task board over the office. */
 export function TasksRoute() {
-  const { project } = useOutletContext<OfficeContext>();
+  const { project, agents, events } = useOutletContext<OfficeContext>();
   const navigate = useNavigate();
   useTitle(`Tasks · ${project.name}`, 1);
   return (
-    <PlaceholderSheet
-      title="Task board"
-      body="Backlog → To Do → In Progress → Review → Done. The board arrives with milestone H2 (Ace creates and assigns tasks)."
-      onClose={() => navigate(`/projects/${project.id}`)}
-    />
+    <Sheet open onOpenChange={(open) => !open && navigate(`/projects/${project.id}`)}>
+      <SheetContent className="w-full gap-0 p-0 data-[side=right]:sm:max-w-[min(1240px,94vw)]">
+        <SheetHeader className="border-b px-5 py-4">
+          <SheetTitle>Task board</SheetTitle>
+          <SheetDescription>Drag cards between columns, click one to edit it. The office wall shows the same board.</SheetDescription>
+        </SheetHeader>
+        <div className="min-h-0 flex-1">
+          <TaskBoardPanel projectId={project.id} agents={agents} events={events} />
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 

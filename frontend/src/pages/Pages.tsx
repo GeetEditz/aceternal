@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router";
-import { FolderOpen, FolderPlus, Play, Swords } from "lucide-react";
-import { api, type RunInfo } from "@/build/api";
+import { FolderOpen, FolderPlus, Play, Swords, Trash2 } from "lucide-react";
+import { api, type Project, type RunInfo } from "@/build/api";
+import { RemoveProjectDialog } from "@/panels/RemoveProjectDialog";
 import type { LayoutContext } from "@/app/AppLayout";
 import { engineLabel, loadSettings, type AppSettings } from "@/app/settings";
 import { useTitle } from "@/app/useTitle";
@@ -34,6 +35,7 @@ export function ProjectsPage() {
   useTitle("Projects");
   const { projects } = useBuildStore();
   const { openNewProject, openExistingProject } = useOutletContext<LayoutContext>();
+  const [removing, setRemoving] = useState<Project | null>(null);
   return (
     <PageFrame
       title="Projects"
@@ -50,14 +52,27 @@ export function ProjectsPage() {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((p) => (
-            <Link key={p.id} to={`/projects/${p.id}`} className="rounded-lg border p-4 transition-colors hover:border-foreground">
-              <div className="font-medium">{p.name}</div>
+            <Link key={p.id} to={`/projects/${p.id}`} className="group relative rounded-lg border p-4 transition-colors hover:border-foreground">
+              <button
+                type="button"
+                aria-label={`Remove ${p.name}`}
+                title="Remove project"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setRemoving(p);
+                }}
+                className="absolute top-2 right-2 hidden rounded-md p-1.5 text-muted-foreground hover:bg-surface-subtle hover:text-status-blocked group-hover:block"
+              >
+                <Trash2 className="size-4" />
+              </button>
+              <div className="pr-6 font-medium">{p.name}</div>
               <div className="mt-1 truncate font-mono text-xs text-muted-foreground" title={p.path}>{p.path}</div>
               <div className="mt-3 text-xs text-muted-foreground">Opened {when(p.last_opened_at)}</div>
             </Link>
           ))}
         </div>
       )}
+      {removing && <RemoveProjectDialog project={removing} open onOpenChange={(o) => !o && setRemoving(null)} />}
     </PageFrame>
   );
 }
