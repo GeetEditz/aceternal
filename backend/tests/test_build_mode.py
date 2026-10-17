@@ -209,3 +209,14 @@ def test_fire_agent_emits_removed_and_hides_it(build_client: TestClient) -> None
     assert events[-1]["type"] == "agent_removed" and events[-1]["payload"]["agent"]["name"] == "Dev 2"
     assert build_client.delete(f"/api/agents/{dev['id']}").status_code == 404
     assert build_client.post(f"/api/agents/{dev['id']}/messages", json={"text": "x"}).status_code == 404
+
+
+def test_repeated_server_errors_stop_the_turn_early(build_client: TestClient) -> None:
+    project = build_client.post("/api/projects", json={"name": "retry"}).json()
+    agent = hire(build_client, project)
+    started = time.monotonic()
+    build_client.post(f"/api/agents/{agent['id']}/messages", json={"text": "RETRY500"})
+    found = wait_for(build_client, project, "error")
+    assert "keeps failing (HTTP 500, 3 retries)" in found[-1]["text"]
+    assert time.monotonic() - started < 8  # not the 10 s turn timeout
+    assert any(e["kind"] == "system" and "HTTP 500" in e["text"] for e in found)

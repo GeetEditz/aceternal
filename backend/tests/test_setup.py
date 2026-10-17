@@ -16,7 +16,7 @@ from app.setup.api import get_setup_env
 FAKE_CLI = [sys.executable, str(Path(__file__).with_name("fake_cli.py"))]
 
 
-def fake_ollama(version: str | None = "0.15.2", models: list[str] | None = None) -> httpx.MockTransport:
+def fake_ollama(version: str | None = "0.15.2", models: list[str] | None = None, broken: bool = False) -> httpx.MockTransport:
     """version=None simulates Ollama not running."""
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -26,6 +26,10 @@ def fake_ollama(version: str | None = "0.15.2", models: list[str] | None = None)
             return httpx.Response(200, json={"version": version})
         if request.url.path == "/api/tags":
             return httpx.Response(200, json={"models": [{"name": m, "model": m, "size": 4_700_000_000} for m in models or []]})
+        if request.url.path == "/api/generate":
+            if broken:
+                return httpx.Response(500, json={"error": "error starting llama-server: llama-server binary not found (checked: C:/x)"})
+            return httpx.Response(200, json={"response": "OK", "done": True})
         if request.url.path == "/api/pull":
             body = json.loads(request.content)
             lines = [{"status": "pulling manifest"},
@@ -187,3 +191,11 @@ def test_muse_glimmer_is_recommended_with_per_os_tag(monkeypatch: pytest.MonkeyP
     assert "muse-glimmer:30b-mlx" in mac and "muse-glimmer" not in mac
     assert "mac_name" not in win["muse-glimmer"]
     assert list(win)[0] == "muse-glimmer" and list(win)[-1] == "qwen2.5-coder:7b"
+
+
+def test_broken_ollama_install_fails_fast_with_its_error(client: TestClient, setup_env: Callable[..., None]) -> None:
+    setup_env(ollama=fake_ollama(models=["qwen2.5-coder:7b"], broken=True))
+    res = client.post("/api/setup/test", json={"engine": "ollama", "model": "qwen2.5-coder:7b"}).json()
+    assert res["status"] == "error"
+    assert "llama-server binary not found" in res["detail"] and "reinstall Ollama" in res["detail"]
+    assert "checked:" not in res["detail"]  # long path list trimmed

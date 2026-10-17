@@ -22,6 +22,12 @@ def main() -> None:
 
     out({"type": "system", "subtype": "init", "session_id": sid, "model": "fake-model",
          "tools": ["Read", "Write"]})
+    if "RETRY500" in prompt:
+        for attempt in range(1, 11):
+            out({"type": "system", "subtype": "api_retry", "attempt": attempt, "max_retries": 10,
+                 "retry_delay_ms": 10, "error_status": 500, "error": "server_error"})
+            time.sleep(0.05)
+        time.sleep(60)
     if "SLEEP" in prompt:
         time.sleep(60)
     if "CRASH" in prompt:

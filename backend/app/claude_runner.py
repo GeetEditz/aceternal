@@ -34,6 +34,10 @@ Engine = Literal["claude", "ollama"]
 H1_BUILD_TOOLS: tuple[str, ...] = ("Read", "Edit", "Write", "Glob", "Grep")
 
 MAX_RESULT_CHARS = 2000
+# Claude Code retries failed API calls itself (up to ~10 times with growing
+# delays). Server errors (5xx) rarely recover, so stop after this many and
+# report the error; rate limits (429) are left to Claude Code's own backoff.
+MAX_SERVER_ERROR_RETRIES = 3
 
 
 @dataclass(frozen=True)
@@ -141,7 +145,9 @@ def translate(msg: dict[str, Any], cwd: Path) -> list[Entry]:
             tools = ", ".join(msg.get("tools", []))
             return [{"kind": "system", "text": f"session ready · {msg.get('model', '?')} · tools: {tools}"}]
         if msg.get("subtype") == "api_retry":
-            return [{"kind": "system", "text": f"API retry (attempt {msg.get('attempt', '?')})"}]
+            status = msg.get("error_status")
+            detail = f" after HTTP {status} {msg.get('error', '')}".rstrip() if status else ""
+            return [{"kind": "system", "text": f"API retry {msg.get('attempt', '?')}/{msg.get('max_retries', '?')}{detail}"}]
         return []
     if kind == "assistant":
         entries: list[Entry] = []
@@ -251,6 +257,7 @@ async def run_turn(
     result: TurnResult | None = None
     stop_reason: str | None = None
     eof = False
+    server_errors = 0
     try:
         while True:
             if cancel is not None and cancel.is_set():
@@ -273,6 +280,20 @@ async def run_turn(
                 continue  # non-JSON noise on stdout
             if msg.get("type") == "result":
                 result = result_from(msg)
+            if msg.get("type") == "system" and msg.get("subtype") == "api_retry":
+                try:
+                    status = int(msg.get("error_status") or 0)
+                except (TypeError, ValueError):
+                    status = 0
+                if status >= 500:
+                    server_errors += 1
+                    if server_errors >= MAX_SERVER_ERROR_RETRIES:
+                        for entry in translate(msg, spec.cwd):
+                            await on_entry(entry)
+                        stop_reason = (f"the model server keeps failing (HTTP {status}, {server_errors} retries)"
+                                       + (": check that Ollama is installed correctly and can run the model"
+                                          if spec.engine == "ollama" else ""))
+                        break
             for entry in translate(msg, spec.cwd):
                 await on_entry(entry)
     finally:

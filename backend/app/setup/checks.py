@@ -192,6 +192,27 @@ async def pull_model(env: SetupEnv, model: str) -> AsyncIterator[bytes]:
         yield (json.dumps({"error": f"pull failed: {exc}"}) + "\n").encode()
 
 
+async def probe_model(env: SetupEnv, model: str) -> str | None:
+    """Ask Ollama for one token. Returns Ollama's error text, or None if it works.
+
+    Catches broken installs (e.g. a missing llama-server) in seconds, before a
+    Claude Code turn would sit in its retry loop.
+    """
+    try:
+        async with env.http(timeout=180) as client:
+            res = await client.post("/api/generate", json={"model": model, "prompt": "OK", "stream": False,
+                                                          "options": {"num_predict": 1}})
+    except httpx.HTTPError as exc:
+        return f"Ollama did not answer: {exc}"
+    if res.status_code == 200:
+        return None
+    try:
+        err = str(res.json().get("error", "")) or res.text
+    except ValueError:
+        err = res.text
+    return err.split(" (checked:")[0][:240]
+
+
 # --- Test turn ---------------------------------------------------------------------
 
 
@@ -200,6 +221,11 @@ async def test_turn(env: SetupEnv, engine: Literal["claude", "ollama"], model: s
         return {"status": "missing", "detail": "Install Claude Code first"}
     if engine == "ollama" and not model:
         return {"status": "missing", "detail": "Pick a model first"}
+    if engine == "ollama" and model:
+        problem = await probe_model(env, model)
+        if problem:
+            return {"status": "error", "detail": f"Ollama could not run {model}: {problem}. Update or reinstall Ollama, then check again.",
+                    "seconds": 0}
     env.work_dir.mkdir(parents=True, exist_ok=True)
     cwd = Path(tempfile.mkdtemp(prefix="setup-test-", dir=env.work_dir))
     spec = TurnSpec(
