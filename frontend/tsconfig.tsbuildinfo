@@ -1,0 +1,1 @@
+{"root":["./src/main.tsx","./src/pages/skeletonpage.tsx","./src/store/runstore.ts","./src/types/events.ts","./src/ws/client.ts","./vite.config.ts"],"version":"5.6.3"}

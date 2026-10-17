@@ -1,0 +1,170 @@
+/**
+ * Typed event stream: backend -> frontend.
+ *
+ * MUST mirror backend/app/events.py exactly. The 3D office is driven only by
+ * these events. `AceternalEvent` is a discriminated union on `type`, so a
+ * `switch (event.type)` narrows `event.payload` automatically.
+ */
+
+// --- Shared vocabulary ------------------------------------------------------
+
+export const AGENT_ROLES = ["analyst", "architect", "developer", "tester", "reviewer"] as const;
+export type AgentRole = (typeof AGENT_ROLES)[number];
+export type ProcessMode = "waterfall" | "agile";
+export type AgentStatus = "idle" | "thinking" | "tool" | "blocked" | "done";
+export type Recipient = AgentRole | "team" | "manager";
+export type BacklogStatus = "todo" | "doing" | "done";
+export type Verdict = "approve" | "reject";
+export type RunOutcome = "success" | "failed" | "stopped";
+
+// --- Payloads ---------------------------------------------------------------
+
+export interface RunStartedPayload {
+  task: string;
+  mode: ProcessMode;
+}
+
+export interface AgentStatusPayload {
+  agent: AgentRole;
+  status: AgentStatus;
+}
+
+export interface AgentMessagePayload {
+  from: AgentRole;
+  to: Recipient;
+  summary: string;
+  full_text: string;
+}
+
+export interface PhaseChangedPayload {
+  phase: string;
+}
+
+export interface SprintPayload {
+  sprint: number;
+  backlog_items: string[];
+}
+
+export interface StandupEntry {
+  agent: AgentRole;
+  update: string;
+}
+
+export interface StandupPayload {
+  updates: StandupEntry[];
+}
+
+export interface BacklogItem {
+  id: string;
+  title: string;
+  status: BacklogStatus;
+  priority: number;
+}
+
+export interface BacklogUpdatedPayload {
+  items: BacklogItem[];
+}
+
+export interface ToolCallPayload {
+  agent: AgentRole;
+  tool: string;
+  args_summary: string;
+}
+
+export interface ToolResultPayload {
+  agent: AgentRole;
+  tool: string;
+  result_summary: string;
+}
+
+export interface FileChangedPayload {
+  path: string;
+  agent: AgentRole;
+  commit: string;
+  additions: number;
+  deletions: number;
+}
+
+export interface TestsResultPayload {
+  passed: number;
+  failed: number;
+  coverage: number | null;
+}
+
+export interface BugFoundPayload {
+  id: string;
+  description: string;
+  test_name: string;
+}
+
+export interface BugFixedPayload {
+  id: string;
+}
+
+export interface ReviewVerdictPayload {
+  verdict: Verdict;
+  reasons: string[];
+}
+
+export interface ApprovalRequestPayload {
+  agent: AgentRole;
+  action: string;
+  reason: string;
+}
+
+export interface MetricsSnapshot {
+  tests_passed: number | null;
+  tests_failed: number | null;
+  coverage: number | null;
+  quality_score: number | null;
+  bugs_open: number | null;
+  fix_rounds: number | null;
+  sprint: number | null;
+  llm_calls: number | null;
+  elapsed_s: number | null;
+}
+
+export interface MetricsUpdatePayload {
+  metrics: MetricsSnapshot;
+}
+
+export interface RunCompletedPayload {
+  metrics: MetricsSnapshot;
+  outcome: RunOutcome;
+}
+
+// --- Envelope + discriminated union -----------------------------------------
+
+export interface EventPayloadMap {
+  run_started: RunStartedPayload;
+  agent_status: AgentStatusPayload;
+  agent_message: AgentMessagePayload;
+  phase_changed: PhaseChangedPayload;
+  sprint_started: SprintPayload;
+  sprint_ended: SprintPayload;
+  standup: StandupPayload;
+  backlog_updated: BacklogUpdatedPayload;
+  tool_call: ToolCallPayload;
+  tool_result: ToolResultPayload;
+  file_changed: FileChangedPayload;
+  tests_result: TestsResultPayload;
+  bug_found: BugFoundPayload;
+  bug_fixed: BugFixedPayload;
+  review_verdict: ReviewVerdictPayload;
+  approval_request: ApprovalRequestPayload;
+  metrics_update: MetricsUpdatePayload;
+  run_completed: RunCompletedPayload;
+}
+
+export type EventType = keyof EventPayloadMap;
+
+export type EventOf<T extends EventType> = {
+  run_id: string;
+  seq: number;
+  /** ISO-8601 UTC timestamp */
+  timestamp: string;
+  type: T;
+  payload: EventPayloadMap[T];
+};
+
+export type AceternalEvent = { [T in EventType]: EventOf<T> }[EventType];

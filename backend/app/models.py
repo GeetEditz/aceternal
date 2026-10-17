@@ -1,0 +1,59 @@
+"""SQLite tables (SQLModel).
+
+- `Run`:         one execution of the AI team on a task, in one process model.
+- `EventRecord`: every event the run emitted, in order. This is the single source
+                 of truth for replay mode: the 3D office can be rebuilt from it.
+- `RunMetrics`:  the measurements used to compare Waterfall vs Agile (Section 10).
+"""
+
+from datetime import datetime, timezone
+
+from sqlmodel import Field, SQLModel, UniqueConstraint
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Run(SQLModel, table=True):
+    id: str = Field(primary_key=True)
+    task: str
+    mode: str  # "waterfall" | "agile"
+    benchmark: str | None = None
+    engine: str = "claude"
+    model: str | None = None
+    status: str = "created"  # created | running | completed | failed | stopped
+    is_replay_source: bool = True
+    created_at: datetime = Field(default_factory=utcnow)
+    finished_at: datetime | None = None
+
+
+class EventRecord(SQLModel, table=True):
+    __table_args__ = (UniqueConstraint("run_id", "seq"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    run_id: str = Field(foreign_key="run.id", index=True)
+    seq: int
+    type: str
+    timestamp: datetime
+    payload_json: str  # the validated payload, serialised as JSON
+
+
+class RunMetrics(SQLModel, table=True):
+    run_id: str = Field(foreign_key="run.id", primary_key=True)
+    total_time_s: float | None = None
+    claude_runs: int = 0
+    turns: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    tests_total: int = 0
+    tests_passed: int = 0
+    coverage_pct: float | None = None
+    pylint_score: float | None = None
+    avg_complexity: float | None = None
+    bugs_found: int = 0
+    bugs_fixed: int = 0
+    fix_rounds: int = 0
+    sprints_used: int = 0
+    reviewer_outcome: str | None = None  # "approve" | "reject"
+    requirement_completion_pct: float | None = None
