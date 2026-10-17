@@ -14,7 +14,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter, model_validator
 from sqlmodel import Session, col, func, select
 
 from app.db import get_engine
@@ -24,11 +24,11 @@ from app.models import EventRecord
 # Shared vocabulary
 # ---------------------------------------------------------------------------
 
+# The five Experiment Mode roles; Build Mode adds Ace, the lead.
 AgentRole = Literal["analyst", "architect", "developer", "tester", "reviewer"]
+TeamRole = Literal["ace", "analyst", "architect", "developer", "tester", "reviewer"]
 ProcessMode = Literal["waterfall", "agile"]
 AgentStatus = Literal["idle", "thinking", "tool", "blocked", "done"]
-# A message can go to one agent, the whole team (e.g. stand-up), or the human manager.
-Recipient = Union[AgentRole, Literal["team", "manager"]]
 BacklogStatus = Literal["todo", "doing", "done"]
 Verdict = Literal["approve", "reject"]
 RunOutcome = Literal["success", "failed", "stopped"]
@@ -36,6 +36,34 @@ RunOutcome = Literal["success", "failed", "stopped"]
 
 class _Model(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+
+class AgentRef(_Model):
+    """Who an event is about. Any number of agents, several with the same role.
+
+    `id` is stable for the agent's lifetime; `name` is what the office shows.
+    """
+
+    id: str
+    role: TeamRole
+    name: str
+
+
+def _upgrade_legacy_agent(value: Any) -> Any:
+    # Runs recorded before AgentRef stored only a role string ("developer").
+    # Those runs had exactly one agent per role, so the role is a stable id.
+    if isinstance(value, str):
+        return {"id": value, "role": value, "name": value.capitalize()}
+    return value
+
+
+def _upgrade_legacy_recipient(value: Any) -> Any:
+    return value if value in ("team", "manager") else _upgrade_legacy_agent(value)
+
+
+AgentField = Annotated[AgentRef, BeforeValidator(_upgrade_legacy_agent)]
+# A message can go to one agent, the whole team (e.g. stand-up), or the human manager.
+Recipient = Annotated[Union[AgentRef, Literal["team", "manager"]], BeforeValidator(_upgrade_legacy_recipient)]
 
 
 # ---------------------------------------------------------------------------
@@ -49,13 +77,13 @@ class RunStartedPayload(_Model):
 
 
 class AgentStatusPayload(_Model):
-    agent: AgentRole
+    agent: AgentField
     status: AgentStatus
 
 
 class AgentMessagePayload(_Model):
     # `from` is a Python keyword, so the field is `from_` but serialised as "from".
-    from_: AgentRole = Field(alias="from")
+    from_: AgentField = Field(alias="from")
     to: Recipient
     summary: str
     full_text: str
@@ -71,7 +99,7 @@ class SprintPayload(_Model):
 
 
 class StandupEntry(_Model):
-    agent: AgentRole
+    agent: AgentField
     update: str
 
 
@@ -91,20 +119,20 @@ class BacklogUpdatedPayload(_Model):
 
 
 class ToolCallPayload(_Model):
-    agent: AgentRole
+    agent: AgentField
     tool: str
     args_summary: str
 
 
 class ToolResultPayload(_Model):
-    agent: AgentRole
+    agent: AgentField
     tool: str
     result_summary: str
 
 
 class FileChangedPayload(_Model):
     path: str
-    agent: AgentRole
+    agent: AgentField
     commit: str
     additions: int
     deletions: int
@@ -132,7 +160,7 @@ class ReviewVerdictPayload(_Model):
 
 
 class ApprovalRequestPayload(_Model):
-    agent: AgentRole
+    agent: AgentField
     action: str
     reason: str
 
@@ -176,24 +204,43 @@ SessionEntryKind = Literal[
 ]
 
 
+def _upgrade_legacy_agent_id(data: Any) -> Any:
+    """H1 build events stored `agent_id` (+ name/role on agent_hired) instead of `agent`.
+
+    `migrate_legacy_build_events` rewrites stored rows on startup; this keeps any
+    row it could not resolve readable instead of breaking replay.
+    """
+    if isinstance(data, dict) and "agent_id" in data and "agent" not in data:
+        data = dict(data)
+        agent_id = data.pop("agent_id")
+        data["agent"] = {"id": agent_id, "role": data.pop("role", "ace"), "name": data.pop("name", "Agent")}
+    return data
+
+
 class AgentHiredPayload(_Model):
-    agent_id: str
-    name: str
-    role: str
+    agent: AgentRef
     engine: Engine
     model: str
+
+    _legacy = model_validator(mode="before")(_upgrade_legacy_agent_id)
+
+
+class AgentRemovedPayload(_Model):
+    agent: AgentRef
 
 
 class SessionEntryPayload(_Model):
     """One line of an agent's live session view (rendered like a terminal)."""
 
-    agent_id: str
+    agent: AgentRef
     kind: SessionEntryKind
     text: str
     tool: str | None = None
     tool_use_id: str | None = None
     is_error: bool = False
     data: dict[str, Any] | None = None
+
+    _legacy = model_validator(mode="before")(_upgrade_legacy_agent_id)
 
 
 # ---------------------------------------------------------------------------
@@ -302,6 +349,11 @@ class AgentHiredEvent(_Envelope):
     payload: AgentHiredPayload
 
 
+class AgentRemovedEvent(_Envelope):
+    type: Literal["agent_removed"] = "agent_removed"
+    payload: AgentRemovedPayload
+
+
 class SessionEntryEvent(_Envelope):
     type: Literal["session_entry"] = "session_entry"
     payload: SessionEntryPayload
@@ -328,6 +380,7 @@ Event = Annotated[
         MetricsUpdateEvent,
         RunCompletedEvent,
         AgentHiredEvent,
+        AgentRemovedEvent,
         SessionEntryEvent,
     ],
     Field(discriminator="type"),

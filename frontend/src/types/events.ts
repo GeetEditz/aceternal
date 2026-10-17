@@ -8,11 +8,23 @@
 
 // --- Shared vocabulary ------------------------------------------------------
 
+/** The five Experiment Mode roles. */
 export const AGENT_ROLES = ["analyst", "architect", "developer", "tester", "reviewer"] as const;
 export type AgentRole = (typeof AGENT_ROLES)[number];
+/** Build Mode adds Ace, the lead. */
+export const TEAM_ROLES = ["ace", ...AGENT_ROLES] as const;
+export type TeamRole = (typeof TEAM_ROLES)[number];
+
+/** Who an event is about: stable id, role, display name (any number of agents). */
+export interface AgentRef {
+  id: string;
+  role: TeamRole;
+  name: string;
+}
+
 export type ProcessMode = "waterfall" | "agile";
 export type AgentStatus = "idle" | "thinking" | "tool" | "blocked" | "done";
-export type Recipient = AgentRole | "team" | "manager";
+export type Recipient = AgentRef | "team" | "manager";
 export type BacklogStatus = "todo" | "doing" | "done";
 export type Verdict = "approve" | "reject";
 export type RunOutcome = "success" | "failed" | "stopped";
@@ -25,12 +37,12 @@ export interface RunStartedPayload {
 }
 
 export interface AgentStatusPayload {
-  agent: AgentRole;
+  agent: AgentRef;
   status: AgentStatus;
 }
 
 export interface AgentMessagePayload {
-  from: AgentRole;
+  from: AgentRef;
   to: Recipient;
   summary: string;
   full_text: string;
@@ -46,7 +58,7 @@ export interface SprintPayload {
 }
 
 export interface StandupEntry {
-  agent: AgentRole;
+  agent: AgentRef;
   update: string;
 }
 
@@ -66,20 +78,20 @@ export interface BacklogUpdatedPayload {
 }
 
 export interface ToolCallPayload {
-  agent: AgentRole;
+  agent: AgentRef;
   tool: string;
   args_summary: string;
 }
 
 export interface ToolResultPayload {
-  agent: AgentRole;
+  agent: AgentRef;
   tool: string;
   result_summary: string;
 }
 
 export interface FileChangedPayload {
   path: string;
-  agent: AgentRole;
+  agent: AgentRef;
   commit: string;
   additions: number;
   deletions: number;
@@ -107,7 +119,7 @@ export interface ReviewVerdictPayload {
 }
 
 export interface ApprovalRequestPayload {
-  agent: AgentRole;
+  agent: AgentRef;
   action: string;
   reason: string;
 }
@@ -148,15 +160,17 @@ export type SessionEntryKind =
   | "system";
 
 export interface AgentHiredPayload {
-  agent_id: string;
-  name: string;
-  role: string;
+  agent: AgentRef;
   engine: Engine;
   model: string;
 }
 
+export interface AgentRemovedPayload {
+  agent: AgentRef;
+}
+
 export interface SessionEntryPayload {
-  agent_id: string;
+  agent: AgentRef;
   kind: SessionEntryKind;
   text: string;
   tool: string | null;
@@ -188,6 +202,7 @@ export interface EventPayloadMap {
   metrics_update: MetricsUpdatePayload;
   run_completed: RunCompletedPayload;
   agent_hired: AgentHiredPayload;
+  agent_removed: AgentRemovedPayload;
   session_entry: SessionEntryPayload;
 }
 

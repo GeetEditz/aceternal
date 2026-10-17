@@ -186,3 +186,26 @@ def test_translate_ignores_noise_and_truncates() -> None:
         {"type": "tool_result", "tool_use_id": "t", "content": [{"type": "text", "text": "x" * 5000}]}]}}
     (entry,) = translate(long, Path("."))
     assert len(entry["text"]) < 2100 and "more chars" in entry["text"]
+
+
+def test_session_entries_carry_the_agent_ref(build_client: TestClient) -> None:
+    project = build_client.post("/api/projects", json={"name": "refs"}).json()
+    agent = hire(build_client, project)
+    events = build_client.get(f"/api/runs/{project['run_id']}/events").json()
+    assert events[0]["type"] == "agent_hired"
+    assert events[0]["payload"]["agent"] == {"id": agent["id"], "role": "ace", "name": "Ace"}
+    build_client.post(f"/api/agents/{agent['id']}/messages", json={"text": "hi"})
+    found = wait_for(build_client, project, "turn_completed")
+    assert {e["agent"]["id"] for e in found} == {agent["id"]}
+
+
+def test_fire_agent_emits_removed_and_hides_it(build_client: TestClient) -> None:
+    project = build_client.post("/api/projects", json={"name": "fire"}).json()
+    ace = hire(build_client, project)
+    dev = build_client.post(f"/api/projects/{project['id']}/agents", json={"name": "Dev 2", "role": "developer"}).json()
+    assert build_client.delete(f"/api/agents/{dev['id']}").json() == {"removed": True}
+    assert [a["id"] for a in build_client.get(f"/api/projects/{project['id']}/agents").json()] == [ace["id"]]
+    events = build_client.get(f"/api/runs/{project['run_id']}/events").json()
+    assert events[-1]["type"] == "agent_removed" and events[-1]["payload"]["agent"]["name"] == "Dev 2"
+    assert build_client.delete(f"/api/agents/{dev['id']}").status_code == 404
+    assert build_client.post(f"/api/agents/{dev['id']}/messages", json={"text": "x"}).status_code == 404

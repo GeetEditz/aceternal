@@ -9,7 +9,7 @@ export interface SessionLine extends SessionEntryPayload {
 export function sessionLines(events: AceternalEvent[], agentId: string): SessionLine[] {
   const lines: SessionLine[] = [];
   for (const e of events) {
-    if (e.type === "session_entry" && e.payload.agent_id === agentId) {
+    if (e.type === "session_entry" && e.payload.agent.id === agentId) {
       lines.push({ ...e.payload, seq: e.seq, timestamp: e.timestamp });
     }
   }

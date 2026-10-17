@@ -253,8 +253,31 @@ Each tool call emits `tool_call` and `tool_result` events.
 
 Define in `backend/app/events.py` (Pydantic) and mirror exactly in `frontend/src/types/events.ts`. Every event has: `run_id`, `seq`, `timestamp`, `type`, `payload`. Every event is also stored in SQLite (this powers replay).
 
+**Agents in events.** Every agent field is an **AgentRef** `{id, role, name}`: `id` is stable for the agent's lifetime, `role` is one of `ace / analyst / architect / developer / tester / reviewer`, `name` is the display name. Any number of agents, several per role. *Compatibility:* runs recorded with a bare role string (`"developer"`) are upgraded on read to `{id: "developer", role: "developer", name: "Developer"}`, and early Build Mode events that stored only `agent_id` are migrated on startup, so every old run still replays.
+
 | type | payload | What the office shows |
 |---|---|---|
+| `run_started` | task, mode | Scene loads (Tower or Studio) |
+| `agent_status` | agent (AgentRef), status: idle / thinking / tool / blocked / done | Desk lamp colour + character animation |
+| `agent_message` | from (AgentRef), to (AgentRef, `team` or `manager`), summary, full_text | Speech bubble; document carried or dropped to recipient |
+| `phase_changed` | phase name | Tower: highlight active floor |
+| `sprint_started` / `sprint_ended` | sprint number, backlog items | Studio: stand-up huddle, day/night cycle, sprint clock |
+| `standup` | updates: [{agent (AgentRef), update}] | Speech bubbles in the stand-up circle |
+| `backlog_updated` | items: id, title, status (todo / doing / done), priority | Sticky notes move on sprint board |
+| `tool_call` / `tool_result` | agent (AgentRef), tool, args_summary / result_summary | Character walks to the equipment (test machine / filing cabinet / quality scanner) |
+| `file_changed` | path, agent (AgentRef), commit, additions, deletions | Paper flies to the shared repository shelf |
+| `tests_result` | passed, failed, coverage | Scoreboard update |
+| `bug_found` | id, description, test name | A glowing bug creature crawls out of the Developer's monitor |
+| `bug_fixed` | id | Bug pops into confetti |
+| `review_verdict` | verdict: approve / reject, reasons | Stamp animation on Reviewer's desk |
+| `approval_request` | agent (AgentRef), action, reason | Agent walks to the Manager's glass door and knocks; approval dialog opens |
+| `metrics_update` | metrics snapshot (all optional): tests_passed, tests_failed, coverage, quality_score, bugs_open, fix_rounds, sprint, llm_calls, elapsed_s | Scoreboard/HUD |
+| `run_completed` | final metrics snapshot (same fields), outcome: success / failed / stopped | Celebration or failure scene, link to results |
+| `agent_hired` | agent (AgentRef), engine (claude / ollama), model | Build Mode: a new character walks in and sits at a new desk |
+| `agent_removed` | agent (AgentRef) | Build Mode: the character walks out |
+| `session_entry` | agent (AgentRef), kind (user / turn_started / text / thinking / tool_use / tool_result / turn_completed / error / system), text, tool, tool_use_id, is_error, data | Build Mode: live session view; thinking, walking to equipment, speech bubbles |
+
+---|---|---|
 | `run_started` | task, mode | Scene loads (Tower or Studio) |
 | `agent_status` | agent, status: idle / thinking / tool / blocked / done | Desk lamp colour + character animation |
 | `agent_message` | from, to, summary, full_text | Speech bubble; document carried or dropped to recipient |

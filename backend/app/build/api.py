@@ -13,7 +13,7 @@ from app.build.supervisor import AgentSupervisor
 from app.config import get_settings
 from app.db import get_session
 from app.events import broadcaster
-from app.models import Agent, Project
+from app.models import Agent, Project, utcnow
 
 router = APIRouter(prefix="/api")
 
@@ -125,7 +125,7 @@ def _view(agent: Agent, supervisor: AgentSupervisor) -> AgentView:
 def list_agents(project_id: str, session: Session = Depends(get_session),
                 supervisor: AgentSupervisor = Depends(get_supervisor)) -> list[AgentView]:
     _project_or_404(session, project_id)
-    agents = session.exec(select(Agent).where(Agent.project_id == project_id)
+    agents = session.exec(select(Agent).where(Agent.project_id == project_id, col(Agent.removed_at).is_(None))
                           .order_by(col(Agent.created_at))).all()
     return [_view(a, supervisor) for a in agents]
 
@@ -142,10 +142,24 @@ async def hire_agent(project_id: str, req: HireAgentRequest, session: Session = 
     session.add(agent)
     session.commit()
     session.refresh(agent)
-    await broadcaster.emit(project.run_id, "agent_hired", {
-        "agent_id": agent.id, "name": agent.name, "role": agent.role, "engine": engine, "model": model,
-    })
+    await broadcaster.emit(project.run_id, "agent_hired", {"agent": agent.ref(), "engine": engine, "model": model})
     return _view(agent, supervisor)
+
+
+@router.delete("/agents/{agent_id}")
+async def fire_agent(agent_id: str, session: Session = Depends(get_session),
+                     supervisor: AgentSupervisor = Depends(get_supervisor)) -> dict[str, bool]:
+    """Fire an agent: stop its turn, hide it from the team, and let it walk out of the office."""
+    agent = session.get(Agent, agent_id)
+    if agent is None or agent.removed_at is not None:
+        raise HTTPException(404, "agent not found")
+    supervisor.stop(agent_id)
+    agent.removed_at = utcnow()
+    session.add(agent)
+    session.commit()
+    project = _project_or_404(session, agent.project_id)
+    await broadcaster.emit(project.run_id, "agent_removed", {"agent": agent.ref()})
+    return {"removed": True}
 
 
 class MessageRequest(BaseModel):
@@ -155,7 +169,8 @@ class MessageRequest(BaseModel):
 @router.post("/agents/{agent_id}/messages", status_code=202)
 async def message_agent(agent_id: str, req: MessageRequest, session: Session = Depends(get_session),
                         supervisor: AgentSupervisor = Depends(get_supervisor)) -> dict[str, bool]:
-    if session.get(Agent, agent_id) is None:
+    agent = session.get(Agent, agent_id)
+    if agent is None or agent.removed_at is not None:
         raise HTTPException(404, "agent not found")
     await supervisor.send(agent_id, req.text)
     return {"queued": True}

@@ -31,6 +31,9 @@ SAMPLES: dict[str, dict[str, object]] = {
     "approval_request": {"agent": "developer", "action": "add dependency", "reason": "needs dateutil"},
     "metrics_update": {"metrics": {"tests_passed": 7, "llm_calls": 4}},
     "run_completed": {"metrics": {"tests_passed": 10}, "outcome": "success"},
+    "agent_hired": {"agent": {"id": "a1", "role": "ace", "name": "Ace"}, "engine": "claude", "model": "sonnet"},
+    "agent_removed": {"agent": {"id": "a2", "role": "developer", "name": "Dev 2"}},
+    "session_entry": {"agent": {"id": "a1", "role": "ace", "name": "Ace"}, "kind": "text", "text": "hi"},
 }
 
 
@@ -46,8 +49,8 @@ def test_round_trip(event_type: str) -> None:
 def test_agent_message_uses_from_on_the_wire() -> None:
     event = build_event("run1", 1, "agent_message", SAMPLES["agent_message"])
     assert isinstance(event, AgentMessageEvent)
-    assert event.payload.from_ == "analyst"
-    assert json.loads(event_to_json(event))["payload"]["from"] == "analyst"
+    assert event.payload.from_.id == "analyst"
+    assert json.loads(event_to_json(event))["payload"]["from"] == {"id": "analyst", "role": "analyst", "name": "Analyst"}
 
 
 def test_invalid_payload_rejected() -> None:
@@ -55,3 +58,46 @@ def test_invalid_payload_rejected() -> None:
         build_event("run1", 1, "agent_status", {"agent": "manager", "status": "thinking"})
     with pytest.raises(ValidationError):
         build_event("run1", 1, "not_an_event", {})
+
+
+# --- AgentRef: any agent, and old runs stay readable ---------------------------
+
+
+def test_new_events_carry_full_agent_refs() -> None:
+    ref = {"id": "dev-2", "role": "developer", "name": "Dev 2"}
+    event = build_event("r", 1, "tool_call", {"agent": ref, "tool": "Read", "args_summary": "x"})
+    assert json.loads(event_to_json(event))["payload"]["agent"] == ref
+
+
+@pytest.mark.parametrize("event_type,payload", [
+    ("agent_status", {"agent": "tester", "status": "tool"}),
+    ("tool_call", {"agent": "tester", "tool": "run_tests", "args_summary": ""}),
+    ("approval_request", {"agent": "developer", "action": "a", "reason": "r"}),
+    ("file_changed", {"path": "p", "agent": "developer", "commit": "c", "additions": 1, "deletions": 0}),
+])
+def test_legacy_role_strings_are_upgraded(event_type: str, payload: dict[str, object]) -> None:
+    dumped = json.loads(event_to_json(build_event("r", 1, event_type, payload)))["payload"]["agent"]
+    role = str(payload["agent"])
+    assert dumped == {"id": role, "role": role, "name": role.capitalize()}
+
+
+def test_legacy_recipient_and_standup() -> None:
+    msg = build_event("r", 1, "agent_message", {"from": "tester", "to": "developer", "summary": "", "full_text": ""})
+    assert json.loads(event_to_json(msg))["payload"]["to"]["id"] == "developer"
+    msg = build_event("r", 1, "agent_message", {"from": "tester", "to": "manager", "summary": "", "full_text": ""})
+    assert json.loads(event_to_json(msg))["payload"]["to"] == "manager"
+    standup = build_event("r", 1, "standup", {"updates": [{"agent": "analyst", "update": "u"}]})
+    assert standup.payload.updates[0].agent.role == "analyst"
+
+
+def test_legacy_agent_id_payloads_still_parse() -> None:
+    hired = build_event("r", 1, "agent_hired", {"agent_id": "a1", "name": "Ace", "role": "ace",
+                                                "engine": "claude", "model": "sonnet"})
+    assert hired.payload.agent.model_dump() == {"id": "a1", "role": "ace", "name": "Ace"}
+    entry = build_event("r", 1, "session_entry", {"agent_id": "a1", "kind": "text", "text": "hi"})
+    assert entry.payload.agent.id == "a1"
+
+
+def test_unknown_role_rejected() -> None:
+    with pytest.raises(ValidationError):
+        build_event("r", 1, "agent_status", {"agent": {"id": "x", "role": "intern", "name": "X"}, "status": "idle"})

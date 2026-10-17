@@ -99,3 +99,9 @@ class Agent(SQLModel, table=True):
     turns: int = 0
     cost_usd: float = 0.0
     created_at: datetime = Field(default_factory=utcnow)
+    # Fired agents are kept (soft delete) so old events still have a name to show.
+    removed_at: datetime | None = None
+
+    def ref(self) -> dict[str, str]:
+        """The AgentRef used in every event about this agent."""
+        return {"id": self.id, "role": self.role, "name": self.name}

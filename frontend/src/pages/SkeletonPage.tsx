@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { roleColor } from "../agentColors";
 import "../dev.css";
 import { useRunStore, type RunStream } from "../store/runStore";
-import type { AceternalEvent, AgentRole, MetricsSnapshot, ProcessMode } from "../types/events";
+import type { AceternalEvent, MetricsSnapshot, ProcessMode, Recipient, TeamRole } from "../types/events";
 import { connectRunStream } from "../ws/client";
 
 /**
@@ -222,16 +222,19 @@ function StreamView({ runId, info, stream }: { runId: string; info?: RunInfo; st
   );
 }
 
-function agentOf(e: AceternalEvent): AgentRole | null {
+function agentOf(e: AceternalEvent): TeamRole | null {
   switch (e.type) {
     case "agent_status":
     case "tool_call":
     case "tool_result":
     case "file_changed":
     case "approval_request":
-      return e.payload.agent;
+    case "agent_hired":
+    case "agent_removed":
+    case "session_entry":
+      return e.payload.agent.role;
     case "agent_message":
-      return e.payload.from;
+      return e.payload.from.role;
     case "tests_result":
     case "bug_found":
       return "tester";
@@ -243,33 +246,35 @@ function agentOf(e: AceternalEvent): AgentRole | null {
 }
 
 function colorOf(e: AceternalEvent): string {
-  const agent = agentOf(e);
-  return agent ? roleColor(agent) : "var(--border)";
+  const role = agentOf(e);
+  return role ? roleColor(role) : "var(--border)";
 }
+
+const who = (r: Recipient) => (typeof r === "string" ? r : r.name);
 
 function describe(e: AceternalEvent): string {
   switch (e.type) {
     case "run_started":
       return `${e.payload.mode}: ${e.payload.task}`;
     case "agent_status":
-      return `${e.payload.agent} → ${e.payload.status}`;
+      return `${e.payload.agent.name} → ${e.payload.status}`;
     case "agent_message":
-      return `${e.payload.from} → ${e.payload.to}: ${e.payload.summary}`;
+      return `${e.payload.from.name} → ${who(e.payload.to)}: ${e.payload.summary}`;
     case "phase_changed":
       return e.payload.phase;
     case "sprint_started":
     case "sprint_ended":
       return `sprint ${e.payload.sprint}: ${e.payload.backlog_items.join(", ") || "–"}`;
     case "standup":
-      return e.payload.updates.map((u) => `${u.agent}: ${u.update}`).join(" | ");
+      return e.payload.updates.map((u) => `${u.agent.name}: ${u.update}`).join(" | ");
     case "backlog_updated":
       return e.payload.items.map((i) => `${i.id}:${i.status}`).join(" ");
     case "tool_call":
-      return `${e.payload.agent} ⇢ ${e.payload.tool}(${e.payload.args_summary})`;
+      return `${e.payload.agent.name} ⇢ ${e.payload.tool}(${e.payload.args_summary})`;
     case "tool_result":
-      return `${e.payload.agent} ⇠ ${e.payload.tool}: ${e.payload.result_summary}`;
+      return `${e.payload.agent.name} ⇠ ${e.payload.tool}: ${e.payload.result_summary}`;
     case "file_changed":
-      return `${e.payload.agent} ${e.payload.path} +${e.payload.additions} -${e.payload.deletions} @${e.payload.commit}`;
+      return `${e.payload.agent.name} ${e.payload.path} +${e.payload.additions} -${e.payload.deletions} @${e.payload.commit}`;
     case "tests_result":
       return `${e.payload.passed} passed, ${e.payload.failed} failed, ${e.payload.coverage ?? "–"}% cov`;
     case "bug_found":
@@ -279,14 +284,16 @@ function describe(e: AceternalEvent): string {
     case "review_verdict":
       return `${e.payload.verdict.toUpperCase()}: ${e.payload.reasons.join("; ")}`;
     case "approval_request":
-      return `${e.payload.agent} asks: ${e.payload.action} (${e.payload.reason})`;
+      return `${e.payload.agent.name} asks: ${e.payload.action} (${e.payload.reason})`;
     case "metrics_update":
       return `llm_calls=${e.payload.metrics.llm_calls} bugs_open=${e.payload.metrics.bugs_open}`;
     case "run_completed":
       return e.payload.outcome;
     case "agent_hired":
-      return `${e.payload.name} (${e.payload.role})`;
+      return `${e.payload.agent.name} (${e.payload.agent.role}) hired`;
+    case "agent_removed":
+      return `${e.payload.agent.name} left`;
     case "session_entry":
-      return `${e.payload.agent_id} ${e.payload.kind}: ${e.payload.text.slice(0, 120)}`;
+      return `${e.payload.agent.name} ${e.payload.kind}: ${e.payload.text.slice(0, 120)}`;
   }
 }

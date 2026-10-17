@@ -44,7 +44,7 @@ class AgentSupervisor:
 
     async def send(self, agent_id: str, text: str) -> None:
         agent, project = self._load(agent_id)
-        await self._emit(project, agent.id, {"kind": "user", "text": text})
+        await self._emit(project, agent, {"kind": "user", "text": text})
         self._inbox[agent_id].append(text)
         worker = self._workers.get(agent_id)
         if worker is None or worker.done():
@@ -92,8 +92,8 @@ class AgentSupervisor:
             session.commit()
 
     @staticmethod
-    async def _emit(project: Project, agent_id: str, entry: Entry) -> None:
-        await broadcaster.emit(project.run_id, "session_entry", {"agent_id": agent_id, **entry})
+    async def _emit(project: Project, agent: Agent, entry: Entry) -> None:
+        await broadcaster.emit(project.run_id, "session_entry", {"agent": agent.ref(), **entry})
 
     async def _work(self, agent_id: str) -> None:
         while self._inbox.get(agent_id):
@@ -110,7 +110,7 @@ class AgentSupervisor:
         cancel = asyncio.Event()
         self._cancel[agent_id] = cancel
         self._save(agent_id, status="working")
-        await self._emit(project, agent_id, {
+        await self._emit(project, agent, {
             "kind": "turn_started",
             "text": "resuming session" if agent.session_started else "starting new session",
         })
@@ -141,7 +141,7 @@ class AgentSupervisor:
                     started = True
                     if not agent.session_started:
                         self._save(agent_id, session_started=True)
-                await self._emit(project, agent_id, entry)
+                await self._emit(project, agent, entry)
 
             try:
                 result = await run_turn(spec, on_entry, claude_cmd=claude_cmd, cancel=cancel)
@@ -151,12 +151,12 @@ class AgentSupervisor:
         agent, _ = self._load(agent_id)
         if result.ok:
             self._save(agent_id, status="idle", turns=agent.turns + 1, cost_usd=agent.cost_usd + result.cost_usd)
-            await self._emit(project, agent_id, {
+            await self._emit(project, agent, {
                 "kind": "turn_completed", "text": result.text,
                 "data": {"cost_usd": result.cost_usd, "num_turns": result.num_turns,
                          "duration_ms": result.duration_ms, "usage": result.usage},
             })
         else:
             self._save(agent_id, status="error")
-            await self._emit(project, agent_id, {"kind": "error", "text": result.error or "turn failed",
+            await self._emit(project, agent, {"kind": "error", "text": result.error or "turn failed",
                                                  "is_error": True})
