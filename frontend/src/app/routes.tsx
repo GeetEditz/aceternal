@@ -63,6 +63,8 @@ export const routes: RouteObject[] = [
               { index: true, element: null },
               { path: "agents/:agentId", lazy: async () => ({ Component: (await office()).AgentDrawerRoute }) },
               { path: "tasks", lazy: async () => ({ Component: (await office()).TasksRoute }) },
+              { path: "missions", lazy: async () => ({ Component: (await office()).MissionsRoute }) },
+              { path: "missions/new", lazy: async () => ({ Component: (await office()).NewMissionRoute }) },
               { path: "code", lazy: async () => ({ Component: (await office()).CodeRoute }) },
             ],
           },

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
-import { Plus } from "lucide-react";
-import { api, type Agent } from "@/build/api";
+import { Lock, Plus } from "lucide-react";
+import { api, type Agent, type TaskHistoryItem, type TaskRow } from "@/build/api";
 import { roleColor } from "@/agentColors";
 import { HoldToDelete } from "@/components/atomixui/hold-to-delete";
 import { FocusField } from "@/components/microkit/focus-input";
@@ -9,19 +9,20 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { TASK_COLUMNS, type AceternalEvent, type TaskStatus, type TaskView } from "@/types/events";
+import { TASK_COLUMNS, type AceternalEvent, type TaskStatus } from "@/types/events";
 
 /**
  * The project's task board (Section 14.4): To do -> Doing -> Done.
  * Drag cards between columns (or onto a card to put it before
  * that one), add cards, click to edit. Every change goes through the API,
  * which emits task events; the board, the office wall and other browsers all
- * follow those events.
+ * follow those events. Cards show their number (T3), what blocks them, and
+ * open with their full history (who moved it, notes, review requests).
  */
 export function TaskBoardPanel({ projectId, agents, events }: { projectId: string; agents: Agent[]; events: AceternalEvent[] }) {
-  const [tasks, setTasks] = useState<TaskView[]>([]);
+  const [tasks, setTasks] = useState<TaskRow[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<TaskView | null>(null);
+  const [editing, setEditing] = useState<TaskRow | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overColumn, setOverColumn] = useState<TaskStatus | null>(null);
 
@@ -37,11 +38,12 @@ export function TaskBoardPanel({ projectId, agents, events }: { projectId: strin
   useEffect(() => reload(), [reload, taskSeq]);
 
   const byColumn = useMemo(() => {
-    const map = new Map<TaskStatus, TaskView[]>(TASK_COLUMNS.map((c) => [c.status, []]));
+    const map = new Map<TaskStatus, TaskRow[]>(TASK_COLUMNS.map((c) => [c.status, []]));
     for (const t of [...tasks].sort((a, b) => a.order - b.order)) map.get(t.status)?.push(t);
     return map;
   }, [tasks]);
 
+  const refOf = useMemo(() => new Map(tasks.map((t) => [t.id, `T${t.number}`])), [tasks]);
   const run = (p: Promise<unknown>) => p.then(reload).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
 
   /** Drop `dragId` into `status`, before `beforeId` (or at the end). */
@@ -115,10 +117,23 @@ export function TaskBoardPanel({ projectId, agents, events }: { projectId: strin
                       dragId === t.id && "opacity-40",
                     )}
                   >
-                    {t.assignee && <div className="mb-1.5 h-1 w-8 rounded-full" style={{ backgroundColor: roleColor(t.assignee.role) }} />}
+                    <div className="mb-1 flex items-center gap-2">
+                      <span className="font-mono text-[11px] text-muted-foreground">T{t.number}</span>
+                      {t.assignee && <span className="h-1 w-6 rounded-full" style={{ backgroundColor: roleColor(t.assignee.role) }} />}
+                      {t.blocked_by.length > 0 && t.status !== "done" && (
+                        <span className="ml-auto flex items-center gap-1 rounded-full bg-surface-subtle px-1.5 py-px text-[11px] text-status-tool" title="Waits until these are done">
+                          <Lock className="size-3" /> {t.blocked_by.map((id) => refOf.get(id) ?? "?").join(", ")}
+                        </span>
+                      )}
+                    </div>
                     <div className="font-medium">{t.title}</div>
                     {t.description && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{t.description}</div>}
-                    {t.assignee && <div className="mt-1.5 text-xs text-muted-foreground">{t.assignee.name}</div>}
+                    <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
+                      {t.assignee ? <span>{t.assignee.name}</span> : <span>Unassigned</span>}
+                      {t.depends_on.length > 0 && t.blocked_by.length === 0 && t.status !== "done" && (
+                        <span className="ml-auto">after {t.depends_on.map((id) => refOf.get(id) ?? "?").join(", ")}</span>
+                      )}
+                    </div>
                   </article>
                 ))}
                 <AddCard onAdd={(title) => run(api.createTask(projectId, { title, status: c.status }))} />
@@ -188,7 +203,7 @@ function EditTaskDialog({
   onSave,
   onDelete,
 }: {
-  task: TaskView | null;
+  task: TaskRow | null;
   agents: Agent[];
   onClose: () => void;
   onSave: (changes: { title: string; description: string; status: TaskStatus; assignee_id: string }) => void;
@@ -210,7 +225,7 @@ function EditTaskDialog({
     <Dialog open={!!task} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Edit task</DialogTitle>
+          <DialogTitle>{task ? `T${task.number} · Edit task` : "Edit task"}</DialogTitle>
           <DialogDescription>Changes show on the office board straight away.</DialogDescription>
         </DialogHeader>
         <form
@@ -253,6 +268,7 @@ function EditTaskDialog({
               </Select>
             </label>
           </div>
+          {task && <TaskHistory taskId={task.id} />}
           <DialogFooter className="items-center sm:justify-between">
             <HoldToDelete size="sm" label="Hold to delete task" deletedLabel="Deleted" onDelete={onDelete} />
             <Button type="submit" disabled={!title.trim()}>Save</Button>
@@ -260,5 +276,43 @@ function EditTaskDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Verb shown before the detail (the detail already reads "created by …", "assigned to …"). */
+const ACTION_LABEL: Record<TaskHistoryItem["action"], string> = {
+  created: "",
+  status: "moved it",
+  assigned: "",
+  edited: "",
+  note: "noted:",
+  review_requested: "",
+};
+
+/** Who did what to the task, oldest first. */
+function TaskHistory({ taskId }: { taskId: string }) {
+  const [items, setItems] = useState<TaskHistoryItem[] | null>(null);
+  useEffect(() => void api.taskHistory(taskId).then(setItems).catch(() => setItems([])), [taskId]);
+  if (!items?.length) return null;
+  return (
+    <div className="grid gap-1.5">
+      <span className="text-xs font-medium text-muted-foreground">History</span>
+      <ol className="flex max-h-48 flex-col gap-1.5 overflow-y-auto rounded-md border bg-surface px-3 py-2">
+        {items.map((h, i) => {
+          const who = typeof h.actor === "string" ? (h.actor === "manager" ? "You" : "Aceternal") : h.actor.name;
+          const colour = typeof h.actor === "string" ? undefined : roleColor(h.actor.role);
+          return (
+            <li key={i} className="grid grid-cols-[auto_1fr] gap-x-2 text-xs">
+              <span className="tabular-nums text-muted-foreground">{new Date(h.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+              <span className="min-w-0">
+                <span className="font-medium" style={{ color: colour }}>{who}</span>{" "}
+                <span className="text-muted-foreground">{ACTION_LABEL[h.action]}</span>{" "}
+                <span className={cn(h.action === "note" && "text-foreground")}>{h.detail}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }

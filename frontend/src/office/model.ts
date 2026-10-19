@@ -10,13 +10,22 @@
 import type { AceternalEvent, AgentRef, AgentStatus, ProcessMode } from "@/types/events";
 import type { PropId } from "./layout";
 
-export type Spot = { kind: "desk" } | { kind: "prop"; prop: PropId } | { kind: "door" };
+export type Spot =
+  | { kind: "desk" }
+  | { kind: "prop"; prop: PropId }
+  | { kind: "door" }
+  /** Talking to a teammate at their desk (seat, who), or at the Manager's door (seat -1). */
+  | { kind: "visit"; seat: number; who?: string }
+  /** A team message: standing in the stand-up circle with whoever is free. */
+  | { kind: "huddle"; slot: number; of: number };
 export type Mood = "normal" | "celebrate" | "frustrated";
 export type Presence = "entering" | "here" | "leaving";
 
 export interface Bubble {
   text: string;
-  at: number; // ms timestamp when it appeared
+  at: number; // ms timestamp when it appears (may be a moment ahead)
+  /** How long it stays up (default BUBBLE_MS); longer while walking over to talk. */
+  ms?: number;
 }
 
 export interface OfficeAgent {
@@ -52,6 +61,19 @@ export interface OfficeState {
 export const BUBBLE_MS = 4500;
 export const MOOD_MS = 2600;
 const BUBBLE_CHARS = 90;
+
+const ACKS = ["Got it!", "On it.", "Okay, thanks!", "Will do.", "Sounds good."];
+const TALK_BUBBLE_MS = 11_000;
+
+/** Visits and huddles last until the walker is done talking (the scene calls visitDone). */
+function away(a: OfficeAgent): boolean {
+  return a.spot.kind === "visit" || a.spot.kind === "huddle";
+}
+
+/** Back to the desk, unless the agent is still away talking. */
+function settle(a: OfficeAgent): void {
+  if (!away(a)) a.spot = { kind: "desk" };
+}
 
 export const emptyOffice = (): OfficeState => ({ mode: null, phase: null, agents: {}, outcome: null, board: {} });
 
@@ -170,7 +192,7 @@ export function applyEvent(prev: OfficeState, e: AceternalEvent, live: boolean, 
     case "agent_status": {
       const a = touch(e.payload.agent);
       a.status = e.payload.status;
-      if (e.payload.status !== "tool") a.spot = { kind: "desk" };
+      if (e.payload.status !== "tool") settle(a);
       if (e.payload.status === "blocked") feel(a, "frustrated", live, now);
       break;
     }
@@ -179,17 +201,45 @@ export function applyEvent(prev: OfficeState, e: AceternalEvent, live: boolean, 
       a.status = "tool";
       a.activity = `${e.payload.tool} ${e.payload.args_summary}`;
       const prop = propForTool(e.payload.tool);
-      a.spot = prop ? { kind: "prop", prop } : { kind: "desk" };
+      if (!away(a)) a.spot = prop ? { kind: "prop", prop } : { kind: "desk" };
       break;
     }
     case "tool_result": {
-      const a = touch(e.payload.agent);
-      a.spot = { kind: "desk" };
+      settle(touch(e.payload.agent));
       break;
     }
-    case "agent_message":
-      say(touch(e.payload.from), e.payload.summary, live, now);
+    case "approval_resolved": {
+      const a = touch(e.payload.agent);
+      a.status = "thinking";
+      a.spot = { kind: "desk" };
+      if (e.payload.decision === "denied" || e.payload.decision === "timeout") feel(a, "frustrated", live, now);
       break;
+    }
+    case "agent_message": {
+      const from = touch(e.payload.from);
+      say(from, e.payload.summary, live, now);
+      if (!live || from.presence === "leaving") break;
+      // Keep saying it while walking over and talking.
+      if (from.bubble) from.bubble = { ...from.bubble, ms: TALK_BUBBLE_MS };
+      const to = e.payload.to;
+      if (to === "manager") {
+        from.spot = { kind: "visit", seat: -1 };
+      } else if (to === "team") {
+        // Whoever is free joins the sender in the stand-up circle.
+        const crowd = [from, ...Object.values(state.agents)
+          .filter((a) => a.ref.id !== from.ref.id && a.presence !== "leaving" && a.spot.kind === "desk" && (a.status === "idle" || a.status === "done"))
+          .map((a) => touch(a.ref))];
+        crowd.forEach((a, slot) => (a.spot = { kind: "huddle", slot, of: crowd.length }));
+      } else {
+        const target = state.agents[to.id];
+        if (target && target.ref.id !== from.ref.id && target.presence !== "leaving") {
+          from.spot = { kind: "visit", seat: target.seat, who: target.ref.id };
+          // The recipient answers once the visitor has walked over.
+          touch(target.ref).bubble = { text: ACKS[e.seq % ACKS.length]!, at: now + 2600 };
+        }
+      }
+      break;
+    }
     case "standup":
       for (const u of e.payload.updates) say(touch(u.agent), u.update, live, now);
       break;
@@ -220,19 +270,19 @@ export function applyEvent(prev: OfficeState, e: AceternalEvent, live: boolean, 
       switch (p.kind) {
         case "turn_started":
           a.status = "thinking";
-          a.spot = { kind: "desk" };
+          settle(a);
           a.activity = "thinking…";
           break;
         case "tool_use": {
           a.status = "tool";
           a.activity = `${p.tool} ${p.text}`;
           const prop = propForTool(p.tool ?? "");
-          a.spot = prop ? { kind: "prop", prop } : { kind: "desk" };
+          if (!away(a)) a.spot = prop ? { kind: "prop", prop } : { kind: "desk" };
           break;
         }
         case "tool_result":
           a.status = "thinking";
-          a.spot = { kind: "desk" };
+          settle(a);
           break;
         case "text":
           say(a, p.text, live, now);
@@ -240,12 +290,12 @@ export function applyEvent(prev: OfficeState, e: AceternalEvent, live: boolean, 
           break;
         case "turn_completed":
           a.status = "done";
-          a.spot = { kind: "desk" };
+          settle(a);
           a.activity = null;
           break;
         case "error":
           a.status = "blocked";
-          a.spot = { kind: "desk" };
+          settle(a);
           feel(a, "frustrated", live, now);
           break;
         default:
@@ -265,6 +315,13 @@ export function removeAgent(prev: OfficeState, id: string): OfficeState {
   const agents = { ...prev.agents };
   delete agents[id];
   return { ...prev, agents };
+}
+
+/** Called by the scene when a visit or huddle is over: walk back to the desk. */
+export function visitDone(prev: OfficeState, id: string): OfficeState {
+  const a = prev.agents[id];
+  if (!a || !away(a)) return prev;
+  return { ...prev, agents: { ...prev.agents, [id]: { ...a, spot: { kind: "desk" } } } };
 }
 
 /** Called by the scene when a new hire has reached their desk. */

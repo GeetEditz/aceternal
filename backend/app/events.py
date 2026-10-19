@@ -255,6 +255,34 @@ class TaskDeletedPayload(_Model):
     id: str
 
 
+MissionProcess = Literal["free", "agile", "waterfall"]
+MissionStatus = Literal["running", "paused", "wrapping_up", "completed", "stopped"]
+MissionOutcome = Literal["success", "budget", "stalled", "stopped", "failed"]
+
+
+class MissionBrief(_Model):
+    agent: AgentRef
+    instructions: str
+
+
+class MissionView(_Model):
+    """A team mission (H2): one shared goal, a brief per agent, a process model."""
+
+    id: str
+    goal: str
+    process: MissionProcess
+    status: MissionStatus
+    outcome: MissionOutcome | None = None
+    briefs: list[MissionBrief]
+    turns_used: int
+    turn_budget: int
+    summary: str | None = None
+
+
+class MissionPayload(_Model):
+    mission: MissionView
+
+
 class SessionEntryPayload(_Model):
     """One line of an agent's live session view (rendered like a terminal)."""
 
@@ -400,6 +428,32 @@ class SessionEntryEvent(_Envelope):
     payload: SessionEntryPayload
 
 
+class ApprovalResolvedPayload(_Model):
+    agent: AgentRef
+    action: str
+    decision: Literal["approved", "denied", "always", "timeout"]
+
+
+class ApprovalResolvedEvent(_Envelope):
+    type: Literal["approval_resolved"] = "approval_resolved"
+    payload: ApprovalResolvedPayload
+
+
+class MissionStartedEvent(_Envelope):
+    type: Literal["mission_started"] = "mission_started"
+    payload: MissionPayload
+
+
+class MissionUpdatedEvent(_Envelope):
+    type: Literal["mission_updated"] = "mission_updated"
+    payload: MissionPayload
+
+
+class MissionCompletedEvent(_Envelope):
+    type: Literal["mission_completed"] = "mission_completed"
+    payload: MissionPayload
+
+
 Event = Annotated[
     Union[
         RunStartedEvent,
@@ -426,6 +480,10 @@ Event = Annotated[
         TaskUpdatedEvent,
         TaskDeletedEvent,
         SessionEntryEvent,
+        MissionStartedEvent,
+        MissionUpdatedEvent,
+        MissionCompletedEvent,
+        ApprovalResolvedEvent,
     ],
     Field(discriminator="type"),
 ]
@@ -510,6 +568,11 @@ class EventBroadcaster:
         for queue in list(self._subscribers[run_id]):
             queue.put_nowait(event)
         return event
+
+    def emit_live(self, run_id: str, frame: dict[str, Any]) -> None:
+        """A live-only frame (e.g. text streaming in): sent to open sockets, never stored or replayed."""
+        for queue in list(self._subscribers[run_id]):
+            queue.put_nowait(frame)  # type: ignore[arg-type]
 
     def subscribe(self, run_id: str) -> asyncio.Queue[Event]:
         queue: asyncio.Queue[Event] = asyncio.Queue()

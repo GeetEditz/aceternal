@@ -127,5 +127,54 @@ class Task(SQLModel, table=True):
     depends_on_json: str = "[]"  # list of task ids
     order: float = 0.0  # position within its column
     created_by: str = "manager"  # "manager" or an agent id
+    # Short per-project number: agents and people call this task "T<number>".
+    number: int = 0
+    mission_id: str | None = Field(default=None, foreign_key="mission.id", index=True)
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class TaskLog(SQLModel, table=True):
+    """One line of a task's history: created, moved, (re)assigned, a note, a review request."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    task_id: str = Field(index=True)
+    actor: str  # "manager" or an agent id
+    action: str  # created | status | assigned | edited | note | review_requested
+    detail: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Mission(SQLModel, table=True):
+    """A goal the whole team works on: one brief per agent, a process model, a turn budget."""
+
+    id: str = Field(primary_key=True)
+    project_id: str = Field(foreign_key="project.id", index=True)
+    goal: str
+    process: str  # free | agile | waterfall
+    # running | paused | wrapping_up (Ace writes the final summary) | completed | stopped
+    status: str = "running"
+    outcome: str | None = None  # success | budget | stalled | stopped | failed
+    briefs_json: str = "[]"  # [{agent_id, instructions}]
+    turn_budget: int = 60
+    turns_used: int = 0
+    approved: bool = False
+    summary: str | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+    finished_at: datetime | None = None
+
+
+class InboxMessage(SQLModel, table=True):
+    """Mail for an agent, delivered at the start of its next turn (or via read_inbox)."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: str = Field(index=True)
+    mission_id: str | None = None
+    recipient_id: str = Field(index=True)  # agent id
+    sender: str  # "manager", "system" or an agent id
+    # message (from someone) | broadcast (to the whole team) | brief (mission brief)
+    # | notice (from the orchestrator) | wrapup (asks the lead for the final summary)
+    kind: str = "message"
+    text: str
+    created_at: datetime = Field(default_factory=utcnow)
+    read_at: datetime | None = None

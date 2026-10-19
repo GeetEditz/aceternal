@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     max_concurrent_agents: int = 3
     # Path to the Claude Code CLI; empty = look it up on PATH.
     claude_bin: str = ""
+    # Where agents reach this backend (the team MCP server lives at /mcp/team/...).
+    api_url: str = "http://127.0.0.1:8000"
+    # How long an agent waits for the manager to approve a command.
+    approval_timeout_s: int = 900
+    # Default turn budget of a mission (all agents' turns together).
+    mission_turn_budget: int = 60
 
     # --- Storage ---
     database_url: str = f"sqlite:///{(REPO_ROOT / 'backend' / 'aceternal.db').as_posix()}"

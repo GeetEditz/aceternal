@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, Outlet, useLocation, useMatch, useNavigate, useOutletContext, useParams } from "react-router";
-import { PanelRight, Plus, Settings2 } from "lucide-react";
-import type { Agent, Project } from "@/build/api";
+import { Flag, PanelRight, Plus, Settings2 } from "lucide-react";
+import { api, type Agent, type Project } from "@/build/api";
 import { sessionLines } from "@/build/session";
 import { rememberProject } from "@/app/settings";
 import { useTitle } from "@/app/useTitle";
@@ -14,6 +14,7 @@ import { AgentDrawer } from "@/panels/AgentDrawer";
 import { HireAgentDialog } from "@/panels/HireAgentDialog";
 import { InputBar } from "@/panels/InputBar";
 import { LiveFeed } from "@/panels/LiveFeed";
+import { ApprovalDialog, MissionBar, MissionBriefing, MissionHistory, useActiveMission, usePendingApprovals } from "@/panels/Missions";
 import { RemoveProjectDialog } from "@/panels/RemoveProjectDialog";
 import { TaskBoardPanel } from "@/panels/TaskBoardPanel";
 import { TeamStrip } from "@/panels/TeamStrip";
@@ -37,7 +38,8 @@ export function ProjectOffice() {
   const { projectId = "" } = useParams();
   const navigate = useNavigate();
   const b = useBuildStore();
-  const { streams, watch, addEvent, setConnection } = useRunStore();
+  const { streams, watch, addEvent, setConnection, addLive } = useRunStore();
+  const allDrafts = useRunStore((s) => s.drafts);
   const [missing, setMissing] = useState(false);
   const [feed, setFeed] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   const [hire, setHire] = useState(false);
@@ -59,10 +61,25 @@ export function ProjectOffice() {
   useEffect(() => {
     if (!runId) return;
     watch([runId]);
-    return connectRunStream(runId, { onEvent: addEvent, onState: (s) => setConnection(runId, s) });
-  }, [runId, watch, addEvent, setConnection]);
+    return connectRunStream(runId, { onEvent: addEvent, onState: (s) => setConnection(runId, s), onLive: addLive });
+  }, [runId, watch, addEvent, setConnection, addLive]);
 
   const events = useMemo(() => (runId ? streams[runId]?.events ?? [] : []), [runId, streams]);
+  const mission = useActiveMission(events);
+  const [pending, reloadPending] = usePendingApprovals(projectId, events);
+  const decide = (id: string, d: "approved" | "denied" | "always") => void api.decide(id, d).finally(reloadPending);
+  const drafts = useMemo(() => Object.values(allDrafts).filter((d) => b.agents.some((a) => a.id === d.agent.id)), [allDrafts, b.agents]);
+  // Mission progress: tasks created since the mission started.
+  const missionTasks = useMemo(() => {
+    if (!mission) return { done: 0, total: 0 };
+    const start = events.findIndex((e) => e.type === "mission_started" && e.payload.mission.id === mission.id);
+    const status = new Map<string, string>();
+    for (const e of events.slice(Math.max(0, start))) {
+      if (e.type === "task_created" || (e.type === "task_updated" && status.has(e.payload.task.id))) status.set(e.payload.task.id, e.payload.task.status);
+      if (e.type === "task_deleted") status.delete(e.payload.id);
+    }
+    return { done: [...status.values()].filter((s) => s === "done").length, total: status.size };
+  }, [events, mission]);
   const last = events[events.length - 1];
   useEffect(() => {
     if (!last) return;
@@ -98,13 +115,19 @@ export function ProjectOffice() {
         <div className="flex h-10 shrink-0 items-center gap-4 border-b px-4">
           <span className="font-medium">{project.name}</span>
           <ProjectTabs projectId={project.id} />
-          <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={() => setRemoving(true)} aria-label="Project settings" title="Project settings">
+          {!mission && b.agents.length > 0 && (
+            <Button size="xs" variant="outline" className="ml-auto" onClick={() => navigate(`/projects/${project.id}/missions/new`)}>
+              <Flag /> New mission
+            </Button>
+          )}
+          <Button variant="ghost" size="icon-sm" className={cn(!(!mission && b.agents.length > 0) && "ml-auto")} onClick={() => setRemoving(true)} aria-label="Project settings" title="Project settings">
             <Settings2 />
           </Button>
           <Button variant="ghost" size="icon-sm" onClick={() => setFeed(!feed)} aria-label="Toggle live feed">
             <PanelRight />
           </Button>
         </div>
+        {mission && <MissionBar mission={mission} tasks={missionTasks} onOpen={() => navigate(`/projects/${project.id}/missions`)} />}
         <div className="relative min-h-0 flex-1">
           <OfficeCanvas
             runId={runId}
@@ -145,13 +168,16 @@ export function ProjectOffice() {
       <aside
         className={cn(
           "shrink-0 overflow-hidden border-l bg-background transition-[width] duration-200 ease-out max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20",
-          feed ? "w-80" : "w-0 border-l-0",
+          feed ? "w-96" : "w-0 border-l-0",
         )}
       >
-        <div className="flex h-full w-80 flex-col">
-          <div className="flex h-10 shrink-0 items-center border-b px-4 text-xs font-medium text-muted-foreground">Live Feed</div>
+        <div className="flex h-full w-96 flex-col">
+          <div className="flex h-10 shrink-0 items-center gap-2 border-b px-4 text-xs font-medium text-muted-foreground">
+            Live Feed
+            {drafts.length > 0 && <span className="flex items-center gap-1 font-normal"><span className="size-1.5 animate-pulse rounded-full bg-status-thinking" /> live</span>}
+          </div>
           <div className="min-h-0 flex-1">
-            <LiveFeed events={events} />
+            <LiveFeed events={events} drafts={drafts} pending={pending} onDecide={decide} onReply={(a) => b.selectAgent(a.id)} />
           </div>
         </div>
       </aside>
@@ -163,6 +189,7 @@ export function ProjectOffice() {
         onHired={(a) => void b.refreshAgents().then(() => b.selectAgent(a.id))}
       />
       <RemoveProjectDialog project={project} open={removing} onOpenChange={setRemoving} />
+      <ApprovalDialog pending={pending} onDecide={decide} />
       <Outlet context={{ project, agents: b.agents, events } satisfies OfficeContext} />
     </div>
   );
@@ -171,6 +198,7 @@ export function ProjectOffice() {
 const TABS = [
   { key: "", label: "Office" },
   { key: "tasks", label: "Tasks" },
+  { key: "missions", label: "Missions" },
   { key: "code", label: "Code" },
 ];
 
@@ -181,7 +209,7 @@ function ProjectTabs({ projectId }: { projectId: string }) {
   return (
     <SlidingUnderlineTabs
       label="Project views"
-      className="w-56 self-end"
+      className="w-80 self-end"
       tabs={TABS}
       active={active}
       renderTab={(t, i, className) => (
@@ -240,6 +268,47 @@ export function TasksRoute() {
         </SheetHeader>
         <div className="min-h-0 flex-1">
           <TaskBoardPanel projectId={project.id} agents={agents} events={events} />
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** /projects/:projectId/missions: past missions with their briefs and reports. */
+export function MissionsRoute() {
+  const { project, events } = useOutletContext<OfficeContext>();
+  const navigate = useNavigate();
+  useTitle(`Missions · ${project.name}`, 1);
+  return (
+    <Sheet open onOpenChange={(open) => !open && navigate(`/projects/${project.id}`)}>
+      <SheetContent className="w-full gap-0 p-0 data-[side=right]:sm:max-w-2xl">
+        <SheetHeader className="border-b px-5 py-4">
+          <SheetTitle>Missions</SheetTitle>
+          <SheetDescription>Every mission's goal, each agent's brief and Ace's final report.</SheetDescription>
+        </SheetHeader>
+        <div className="min-h-0 flex-1">
+          <MissionHistory projectId={project.id} events={events} onNew={() => navigate(`/projects/${project.id}/missions/new`)} />
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** /projects/:projectId/missions/new: the mission briefing panel. */
+export function NewMissionRoute() {
+  const { project, agents } = useOutletContext<OfficeContext>();
+  const navigate = useNavigate();
+  useTitle(`New mission · ${project.name}`, 1);
+  const close = () => navigate(`/projects/${project.id}`);
+  return (
+    <Sheet open onOpenChange={(open) => !open && close()}>
+      <SheetContent className="w-full gap-0 p-0 data-[side=right]:sm:max-w-2xl">
+        <SheetHeader className="border-b px-5 py-4">
+          <SheetTitle>New mission</SheetTitle>
+          <SheetDescription>Give the team one goal and each agent its own instructions. Ace turns it into tasks; the team coordinates from there.</SheetDescription>
+        </SheetHeader>
+        <div className="min-h-0 flex-1">
+          <MissionBriefing projectId={project.id} agents={agents} onStarted={close} onCancel={close} />
         </div>
       </SheetContent>
     </Sheet>

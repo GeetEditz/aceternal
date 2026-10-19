@@ -4,7 +4,7 @@ A multi-agent AI software team (Analyst, Architect, Developer, Tester, Reviewer)
 projects under two SDLC process models (**Waterfall** and **Agile**) and measures which produces better software.
 Shown as a live 3D office. Full spec: [ACETERNAL_SPEC.md](ACETERNAL_SPEC.md).
 
-> Status: **Build Mode H1**: projects, one Claude Code agent, chat, live session view, `--resume` across restarts.
+> Status: **Build Mode H2**: a team of Claude Code agents runs missions: per-agent briefs, Ace plans the tasks, agents hand work to each other through the team MCP server, a live task board, shell commands with your approval, and streamed replies.
 
 ## Setup
 
@@ -54,13 +54,21 @@ the chosen speed.
 > Database schema changes during development: if the backend fails on startup after an update,
 > delete `backend/aceternal.db` (it is recreated automatically).
 
-## Build Mode (H1)
+## Build Mode
 
 Open http://localhost:5173. On first launch, choose your engine (Claude Code or Ollama) and pass the setup checks. Then create a project (new folder + `git init`) or open an existing folder, hire **Ace**,
 and chat. Each agent is one long-lived Claude Code session: we choose its session UUID, the first turn runs with
 `--session-id`, every later turn (also after a backend restart) with `--resume`. All CLI calls go through
 `backend/app/claude_runner.py`.
 
-Safety until approvals land (H3): agents run with `--restricted --tools Read,Edit,Write,Glob,Grep
---permission-prompts none --strict-mcp-config`, i.e. file tools only, confined to the project folder, no shell.
+**Missions (H2):** hire a team (Ace plus e.g. a Developer, Tester and Reviewer), click **New mission**, write the
+goal, adjust each agent's instructions and pick Free / Agile / Waterfall. Ace turns the goal into tasks with owners and
+dependencies; agents coordinate through the team MCP server served by the backend (`/mcp/team/<token>`): messages,
+the board, reviews, memory. At most 3 agents run at once. The mission ends when every task is done and the Reviewer
+approves (or the turn budget runs out); Ace then posts a final report.
+
+**Safety:** agents run with `--restricted --strict-mcp-config --tools Read,Edit,Write,Glob,Grep,Bash`: file tools
+confined to the project folder. Tests, linters, builds and read-only git run straight away
+(`backend/app/build/safety.py`); every other command waits for you (Approve / Deny / Always allow for this project);
+a deny list (disk formatting, recursive deletes outside the project, `~/.ssh`, force-push, ...) is always refused.
 Requires `claude` installed and logged in once (`/api/health` reports it).

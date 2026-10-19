@@ -276,6 +276,10 @@ Define in `backend/app/events.py` (Pydantic) and mirror exactly in `frontend/src
 | `agent_hired` | agent (AgentRef), engine (claude / ollama), model | Build Mode: a new character walks in and sits at a new desk |
 | `agent_removed` | agent (AgentRef) | Build Mode: the character walks out |
 | `session_entry` | agent (AgentRef), kind (user / turn_started / text / thinking / tool_use / tool_result / turn_completed / error / system), text, tool, tool_use_id, is_error, data | Build Mode: live session view; thinking, walking to equipment, speech bubbles |
+| `mission_started` / `mission_updated` / `mission_completed` | mission: id, goal, process (free / agile / waterfall), status (running / paused / wrapping_up / completed / stopped), outcome (success / budget / stalled / stopped / failed), briefs [agent, instructions], turns_used, turn_budget, summary | Build Mode (H2): mission bar, Live Feed mission cards, Ace's final report |
+| `approval_resolved` | agent (AgentRef), action, decision (approved / denied / always / timeout) | The agent leaves the Manager's door and carries on (or looks frustrated) |
+
+Live-only WebSocket frames (not events: never stored or replayed): `{"live": "delta", run_id, agent, block: text / thinking, text}` carries an agent's reply while it is being written (Claude Code `--include-partial-messages`), so the Live Feed streams it; the final `session_entry` text replaces it.
 
 ---|---|---|
 | `run_started` | task, mode | Scene loads (Tower or Studio) |
@@ -461,12 +465,19 @@ Goal: a local-first harness where the user builds **any real project** with a te
 - An **orchestrator** in the backend routes messages between inboxes and **wakes** idle agents (starts their next `--resume` turn) when they have new mail or an assigned task. Agents never spawn each other's processes directly.
 - Cap on concurrently running agents (default 3) so the laptop and usage limits survive.
 
+**As built (H2):**
+- **Missions.** The manager briefs the team: one shared goal, one instruction box per agent (pre-filled from the role), a process model (Free / Agile / Waterfall) and a turn budget. Each agent's first mission message is its brief: goal, its own instructions, the roster (who does what) and the process rules; the team rules are in every turn's system prompt. Missions and their briefs are stored and listed under Missions.
+- **The team MCP server is served by the backend itself** at `/mcp/team/<agent token>` (MCP Streamable HTTP with plain JSON responses; verified with Claude Code 2.1.302, which tries `server/discover`, then falls back to `initialize`). The token identifies the agent, so only the lead sees `create_task`. An extra tool `submit_review(verdict, note)` belongs to the approver (the Reviewer, else Ace).
+- **Inbox** in SQLite (survives restarts). Mail is delivered at the start of the recipient's next turn. Direct messages, new or newly unblocked tasks wake idle agents (1.5 s debounce, so a burst arrives as one turn); team broadcasts and briefs wait for the next turn. Tasks have short numbers (T1, T2, ...) and a history (created, moved, assigned, notes, review requests); agents cannot start a task until its dependencies are Done.
+- **Ending.** When every mission task is Done the approver is asked for the final review; an approval, the turn budget, or a stall (nobody working and no mail, after 2 nudges to the lead) makes Ace write the final report (`send_message(to="manager")`), then the mission completes. The manager can pause, resume and stop the mission and message any agent at any time.
+
 ### 14.4 Task board
 - Kanban with three columns: **To do → Doing → Done**, with dependencies and assignee. Every change is a `task_created` / `task_updated` / `task_deleted` event.
 - In the office it is the sprint board wall (Agile) or a per-floor clipboard (Waterfall). In the 2D UI it is a full board the user can also edit by dragging.
 
 ### 14.5 Safety and approvals
 - Each agent runs with Claude Code's `--permission-prompt-tool` pointing to our own **approval MCP tool**. Verify the flag and its expected response format in the current docs.
+  *Verified (Claude Code 2.1.302, built early at the user's request):* `--permission-prompts host --permission-prompt-tool mcp__team__approval`; the tool receives `{tool_name, input, tool_use_id}` and answers with a text block holding `{"behavior": "allow", "updatedInput": <input>}` or `{"behavior": "deny", "message": "..."}`. Safe commands are pre-allowed with `--allowedTools "Bash(<command>)"` rules; `acceptEdits` allows file edits inside the project. Time spent waiting for the manager does not count towards the turn timeout (approvals time out after 15 minutes as a deny).
 - Policy, configurable per project:
   - **Auto-allow:** reading files, editing files inside the agent's worktree, safe commands (tests, linters, builds, `git status/diff/log`).
   - **Ask the Manager:** installing packages, network commands, running servers, `git push`, deleting files, anything outside the worktree.
@@ -492,3 +503,4 @@ All Build Mode runs also record metrics (Section 10) so real projects add to the
 
 ### 14.9 Events
 Reuse the Section 8 events. Add only what is needed, e.g. `task_created` / `task_updated`, `agent_hired` / `agent_removed`, `inbox_delivered`, `merge_completed`, `preview_ready`, `circuit_breaker`. Ask me before changing existing event fields.
+H2 added `mission_started` / `mission_updated` / `mission_completed` and `approval_resolved` (new types only). Agent-to-agent messages reuse `agent_message`; approvals reuse `approval_request`.

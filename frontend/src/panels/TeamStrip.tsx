@@ -1,7 +1,7 @@
 import { Plus, TerminalSquare } from "lucide-react";
 import type { Agent } from "@/build/api";
 import { roleLabel } from "@/build/format";
-import { currentActivity, isWorking, sessionLines } from "@/build/session";
+import { agentState, currentTask, doingNow, sessionLines } from "@/build/session";
 import { roleColor, statusColor } from "@/agentColors";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -27,9 +27,11 @@ export function TeamStrip({
     <div className="flex shrink-0 gap-2 overflow-x-auto border-t bg-surface px-3 py-2.5">
       {agents.map((a) => {
         const lines = sessionLines(events, a.id);
-        const working = isWorking(lines);
-        const status = working ? "thinking" : a.status === "error" ? "blocked" : "idle";
-        const label = working ? "working" : a.status === "error" ? "error" : "idle";
+        const state = agentState(lines);
+        const working = state === "working";
+        const task = currentTask(events, a.id);
+        const status = working ? "thinking" : state === "approval" || state === "queued" ? "tool" : state === "error" ? "blocked" : "idle";
+        const label = { working: "working", queued: "queued", approval: "needs you", error: "error", idle: "idle" }[state];
         return (
           <div
             key={a.id}
@@ -52,8 +54,10 @@ export function TeamStrip({
                   {label}
                 </span>
               </div>
-              <div className="truncate text-xs text-muted-foreground">
-                {working ? currentActivity(lines) : `${a.engine === "ollama" ? "Ollama" : "Claude"} · ${a.model}`}
+              <div className="truncate text-xs text-muted-foreground" title={task?.title}>
+                {state === "idle" || state === "error"
+                  ? task ? `On ${task.ref} · ${task.title}` : `${a.engine === "ollama" ? "Ollama" : "Claude"} · ${a.model}`
+                  : doingNow(lines, task)}
               </div>
             </div>
             <div className="absolute top-1 right-1 hidden gap-0.5 rounded-md bg-background group-hover:flex">

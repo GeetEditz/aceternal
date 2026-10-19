@@ -210,6 +210,13 @@ export function OfficeCanvas({
   const [graphics, setGraphics] = useState<Graphics>(readGraphics);
   const [resetSignal, setResetSignal] = useState(0);
   const high = graphics === "high";
+  // Dev builds: let tuning scripts read where people are and what the model says.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const w = window as unknown as { __acePositions?: Map<string, Vector3>; __aceOffice?: () => unknown };
+    w.__acePositions = positions;
+    w.__aceOffice = () => store.getState().office;
+  }, [positions, store]);
 
   useEffect(() => {
     const onChange = () => setGraphics(readGraphics());

@@ -107,3 +107,20 @@ export function route(from: Vec2, to: Vec2, slots: number): Vec2[] {
   points.push(to);
   return points;
 }
+
+/** Where a visitor stands to talk to whoever sits at `index`: beside their chair, facing them. */
+export function visitSpot(index: number, slots: number): { point: Vec2; facing: number } {
+  const s = seat(index, slots);
+  const r = ringRadius(slots) + 0.62;
+  const angle = s.angle + 0.5 / r;
+  const point: Vec2 = [Math.cos(angle) * r, Math.sin(angle) * r];
+  return { point, facing: Math.atan2(s.sit[0] - point[0], s.sit[1] - point[1]) };
+}
+
+/** A place in the stand-up circle (the round rug in the middle), facing its centre. */
+export function huddleSpot(slot: number, of: number): { point: Vec2; facing: number } {
+  const r = of <= 2 ? 0.55 : 1.0;
+  const angle = Math.PI / 4 + (slot / Math.max(1, of)) * Math.PI * 2;
+  const point: Vec2 = [Math.cos(angle) * r, Math.sin(angle) * r];
+  return { point, facing: Math.atan2(-point[0], -point[1]) };
+}

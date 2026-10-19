@@ -40,7 +40,44 @@ export interface RunInfo {
 }
 
 export type { TaskView } from "@/types/events";
-import type { TaskStatus, TaskView } from "@/types/events";
+import type { AgentRef, MissionProcess, MissionView, TaskStatus, TaskView } from "@/types/events";
+
+/** A board card as the REST API returns it: the event's TaskView plus board extras. */
+export interface TaskRow extends TaskView {
+  /** Short per-project number: "T3". */
+  number: number;
+  /** Dependencies that are not done yet (blocked while non-empty). */
+  blocked_by: string[];
+  mission_id: string | null;
+  created_by: string;
+}
+
+export interface TaskHistoryItem {
+  at: string;
+  actor: AgentRef | "manager" | "system";
+  action: "created" | "status" | "assigned" | "edited" | "note" | "review_requested";
+  detail: string;
+}
+
+export interface Mission extends MissionView {
+  project_id: string;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface MissionDefaults {
+  briefs: { agent: AgentRef; instructions: string }[];
+  turn_budget: number;
+  has_lead: boolean;
+}
+
+export interface PendingApproval {
+  id: string;
+  agent: AgentRef | null;
+  tool: string;
+  action: string;
+  reason: string;
+}
 
 export interface DirListing {
   path: string;
@@ -92,7 +129,15 @@ export const api = {
   message: (agentId: string, text: string) => post<{ queued: boolean }>(`/api/agents/${agentId}/messages`, { text }),
   stop: (agentId: string) => post<{ stopped: boolean }>(`/api/agents/${agentId}/stop`),
   fire: (agentId: string) => request<{ removed: boolean }>(`/api/agents/${agentId}`, { method: "DELETE" }),
-  tasks: (projectId: string) => request<TaskView[]>(`/api/projects/${projectId}/tasks`),
+  tasks: (projectId: string) => request<TaskRow[]>(`/api/projects/${projectId}/tasks`),
+  taskHistory: (taskId: string) => request<TaskHistoryItem[]>(`/api/tasks/${taskId}/history`),
+  missions: (projectId: string) => request<Mission[]>(`/api/projects/${projectId}/missions`),
+  missionDefaults: (projectId: string) => request<MissionDefaults>(`/api/projects/${projectId}/missions/defaults`),
+  startMission: (projectId: string, body: { goal: string; process: MissionProcess; briefs: { agent_id: string; instructions: string }[]; turn_budget?: number }) =>
+    post<Mission>(`/api/projects/${projectId}/missions`, body),
+  missionAction: (missionId: string, action: "pause" | "resume" | "stop") => post<Mission>(`/api/missions/${missionId}/${action}`),
+  approvals: (projectId: string) => request<PendingApproval[]>(`/api/projects/${projectId}/approvals`),
+  decide: (approvalId: string, decision: "approved" | "denied" | "always") => post<{ ok: boolean }>(`/api/approvals/${approvalId}`, { decision }),
   deleteProject: (projectId: string) => request<{ deleted: boolean; files_kept: string }>(`/api/projects/${projectId}`, { method: "DELETE" }),
   createTask: (projectId: string, body: { title: string; status: TaskStatus; description?: string; assignee_id?: string | null }) =>
     post<TaskView>(`/api/projects/${projectId}/tasks`, body),

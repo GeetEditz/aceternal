@@ -194,6 +194,39 @@ export interface TaskDeletedPayload {
   id: string;
 }
 
+// --- Missions (H2) and approvals ---------------------------------------------
+
+export type MissionProcess = "free" | "agile" | "waterfall";
+export type MissionStatus = "running" | "paused" | "wrapping_up" | "completed" | "stopped";
+export type MissionOutcome = "success" | "budget" | "stalled" | "stopped" | "failed";
+
+export interface MissionBrief {
+  agent: AgentRef;
+  instructions: string;
+}
+
+export interface MissionView {
+  id: string;
+  goal: string;
+  process: MissionProcess;
+  status: MissionStatus;
+  outcome: MissionOutcome | null;
+  briefs: MissionBrief[];
+  turns_used: number;
+  turn_budget: number;
+  summary: string | null;
+}
+
+export interface MissionPayload {
+  mission: MissionView;
+}
+
+export interface ApprovalResolvedPayload {
+  agent: AgentRef;
+  action: string;
+  decision: "approved" | "denied" | "always" | "timeout";
+}
+
 export interface SessionEntryPayload {
   agent: AgentRef;
   kind: SessionEntryKind;
@@ -232,6 +265,22 @@ export interface EventPayloadMap {
   task_updated: TaskPayload;
   task_deleted: TaskDeletedPayload;
   session_entry: SessionEntryPayload;
+  mission_started: MissionPayload;
+  mission_updated: MissionPayload;
+  mission_completed: MissionPayload;
+  approval_resolved: ApprovalResolvedPayload;
+}
+
+/**
+ * A live-only WebSocket frame (not an event: never stored or replayed): text
+ * an agent is writing right now, streamed before the final message arrives.
+ */
+export interface LiveDelta {
+  live: "delta";
+  run_id: string;
+  agent: AgentRef;
+  block: "text" | "thinking";
+  text: string;
 }
 
 export type EventType = keyof EventPayloadMap;

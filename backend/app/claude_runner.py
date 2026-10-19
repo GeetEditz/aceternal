@@ -28,10 +28,12 @@ from typing import Any, Literal
 
 Engine = Literal["claude", "ollama"]
 
-# Build Mode tools until the approval system lands (H3): file tools only, no
-# Bash or other code-running tools. `--restricted` also confines file tools to
-# the working directory and ignores the host's user/project settings.
-H1_BUILD_TOOLS: tuple[str, ...] = ("Read", "Edit", "Write", "Glob", "Grep")
+# Build Mode tools. `--restricted` confines the file tools to the working
+# directory and ignores the host's user/project settings. Bash is available,
+# but until the approval system lands (H3) only the commands allowed by
+# `TurnSpec.allowed_tools` run; anything else is denied automatically.
+BUILD_TOOLS: tuple[str, ...] = ("Read", "Edit", "Write", "Glob", "Grep", "Bash")
+H1_BUILD_TOOLS = BUILD_TOOLS
 
 MAX_RESULT_CHARS = 2000
 # Claude Code retries failed API calls itself (up to ~10 times with growing
@@ -49,7 +51,18 @@ class TurnSpec:
     model: str
     engine: Engine = "claude"
     append_system_prompt: str | None = None
-    tools: Sequence[str] = H1_BUILD_TOOLS
+    tools: Sequence[str] = BUILD_TOOLS
+    # Permission rules that run without asking (e.g. "mcp__team", "Bash(git status)").
+    allowed_tools: Sequence[str] = ()
+    # JSON for --mcp-config (the team MCP server); None = no MCP servers.
+    mcp_config: str | None = None
+    # MCP tool that answers permission prompts (e.g. "mcp__team__approval");
+    # None = anything not allowed is denied automatically.
+    permission_prompt_tool: str | None = None
+    # Stream text as it is written (--include-partial-messages).
+    stream_partial: bool = False
+    # How long a pending approval may keep an MCP call open (ms).
+    mcp_tool_timeout_ms: int = 960_000
     timeout_s: float = 600
     ollama_base_url: str = "http://localhost:11434"
 
@@ -69,6 +82,8 @@ class TurnResult:
 # A session entry without agent_id (the caller adds it).
 Entry = dict[str, Any]
 OnEntry = Callable[[Entry], Awaitable[None]]
+# Live-only text as the model writes it: (block kind "text" | "thinking", delta).
+OnDelta = Callable[[str, str], Awaitable[None]]
 
 
 def find_claude(configured: str = "") -> str | None:
@@ -85,8 +100,18 @@ def build_command(spec: TurnSpec, claude_cmd: Sequence[str]) -> list[str]:
         "--strict-mcp-config",
         "--tools", ",".join(spec.tools),
         "--permission-mode", "acceptEdits",
-        "--permission-prompts", "none",
     ]
+    if spec.permission_prompt_tool:
+        cmd += ["--permission-prompts", "host", "--permission-prompt-tool", spec.permission_prompt_tool]
+    else:
+        cmd += ["--permission-prompts", "none"]
+    if spec.stream_partial:
+        cmd += ["--include-partial-messages"]
+    if spec.mcp_config:
+        cmd += ["--mcp-config", spec.mcp_config]
+    if spec.allowed_tools:
+        # One argv entry per rule (as tested with the real CLI): rules contain spaces.
+        cmd += ["--allowedTools", *spec.allowed_tools]
     cmd += ["--resume", spec.session_id] if spec.resume else ["--session-id", spec.session_id]
     if spec.append_system_prompt:
         cmd += ["--append-system-prompt", spec.append_system_prompt]
@@ -96,6 +121,8 @@ def build_command(spec: TurnSpec, claude_cmd: Sequence[str]) -> list[str]:
 def build_env(spec: TurnSpec) -> dict[str, str]:
     """Environment for the agent subprocess only; never changes our own process."""
     env = dict(os.environ)
+    if spec.mcp_config:
+        env["MCP_TOOL_TIMEOUT"] = str(spec.mcp_tool_timeout_ms)
     if spec.engine == "ollama":
         env["ANTHROPIC_BASE_URL"] = spec.ollama_base_url
         env["ANTHROPIC_AUTH_TOKEN"] = "ollama"
@@ -172,6 +199,16 @@ def translate(msg: dict[str, Any], cwd: Path) -> list[Entry]:
              "text": _tool_result_text(b.get("content")), "is_error": bool(b.get("is_error"))}
             for b in content if isinstance(b, dict) and b.get("type") == "tool_result"
         ]
+    if kind == "result":
+        # Commands the permission rules did not allow (they need the manager's approval).
+        out: list[Entry] = []
+        for d in msg.get("permission_denials") or []:
+            tool_input = d.get("tool_input") or {}
+            what = summarize_tool_input(d.get("tool_name", ""), tool_input, cwd)
+            out.append({"kind": "system", "text": f"blocked, needs your approval: {what}",
+                        "tool": d.get("tool_name"), "is_error": True,
+                        "data": {"denied": {"tool": d.get("tool_name"), "input": what}}})
+        return out
     return []
 
 
@@ -209,6 +246,8 @@ async def run_turn(
     *,
     claude_cmd: Sequence[str],
     cancel: asyncio.Event | None = None,
+    on_delta: OnDelta | None = None,
+    extra_time: Callable[[], float] | None = None,
 ) -> TurnResult:
     """Run one agent turn, streaming entries to `on_entry` as they arrive.
 
@@ -263,7 +302,8 @@ async def run_turn(
             if cancel is not None and cancel.is_set():
                 stop_reason = "stopped by the manager"
                 break
-            remaining = deadline - time.monotonic()
+            # Time spent waiting for the manager (approvals) does not count.
+            remaining = deadline + (extra_time() if extra_time else 0) - time.monotonic()
             if remaining <= 0:
                 stop_reason = f"timed out after {spec.timeout_s:.0f}s"
                 break
@@ -280,6 +320,15 @@ async def run_turn(
                 continue  # non-JSON noise on stdout
             if msg.get("type") == "result":
                 result = result_from(msg)
+            if msg.get("type") == "stream_event":
+                ev = msg.get("event") or {}
+                delta = ev.get("delta") or {}
+                if on_delta is not None and ev.get("type") == "content_block_delta":
+                    if delta.get("type") == "text_delta" and delta.get("text"):
+                        await on_delta("text", delta["text"])
+                    elif delta.get("type") == "thinking_delta" and delta.get("thinking"):
+                        await on_delta("thinking", delta["thinking"])
+                continue
             if msg.get("type") == "system" and msg.get("subtype") == "api_retry":
                 try:
                     status = int(msg.get("error_status") or 0)

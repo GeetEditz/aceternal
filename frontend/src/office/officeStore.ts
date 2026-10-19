@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
 import type { AceternalEvent } from "@/types/events";
-import { applyEvent, arrived, emptyOffice, removeAgent, type OfficeState } from "./model";
+import { applyEvent, arrived, emptyOffice, removeAgent, visitDone, type OfficeState } from "./model";
 
 /**
  * More new events than this in one animation frame means we are catching up
@@ -25,6 +25,7 @@ export interface OfficeStore {
   ingest: (runId: string, events: AceternalEvent[], now: number) => void;
   arrived: (id: string) => void;
   departed: (id: string) => void;
+  visited: (id: string) => void;
 }
 
 /** One store per office canvas, so Race mode can show two offices side by side. */
@@ -46,6 +47,7 @@ export function createOfficeStore(): StoreApi<OfficeStore> {
     },
     arrived: (id) => set((s) => ({ office: arrived(s.office, id) })),
     departed: (id) => set((s) => ({ office: removeAgent(s.office, id) })),
+    visited: (id) => set((s) => ({ office: visitDone(s.office, id) })),
   }));
 }
 

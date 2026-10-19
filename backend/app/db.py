@@ -42,13 +42,21 @@ def set_engine(engine: Engine) -> None:
 def init_db() -> None:
     from app import models  # noqa: F401  (registers tables on SQLModel.metadata)
 
-    from app.migrations import add_missing_columns, migrate_legacy_build_events, migrate_task_statuses
+    from app.migrations import (
+        add_missing_columns,
+        migrate_legacy_build_events,
+        migrate_task_statuses,
+        number_tasks,
+        pause_interrupted_missions,
+    )
 
     engine = get_engine()
     SQLModel.metadata.create_all(engine)
     add_missing_columns(engine)
     migrate_legacy_build_events(engine)
     migrate_task_statuses(engine)
+    number_tasks(engine)
+    pause_interrupted_missions(engine)
 
 
 def get_session() -> Iterator[Session]:

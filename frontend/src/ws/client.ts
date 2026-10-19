@@ -1,10 +1,12 @@
-import type { AceternalEvent } from "../types/events";
+import type { AceternalEvent, LiveDelta } from "../types/events";
 
 export type ConnectionState = "connecting" | "open" | "closed";
 
 export interface RunStreamHandlers {
   onEvent: (event: AceternalEvent) => void;
   onState: (state: ConnectionState) => void;
+  /** Live-only frames (streaming text). */
+  onLive?: (frame: LiveDelta) => void;
 }
 
 /**
@@ -28,7 +30,9 @@ export function connectRunStream(runId: string, handlers: RunStreamHandlers): ()
       handlers.onState("open");
     };
     socket.onmessage = (msg: MessageEvent<string>) => {
-      handlers.onEvent(JSON.parse(msg.data) as AceternalEvent);
+      const data = JSON.parse(msg.data) as AceternalEvent | LiveDelta;
+      if ("live" in data) handlers.onLive?.(data);
+      else handlers.onEvent(data);
     };
     socket.onclose = () => {
       handlers.onState("closed");

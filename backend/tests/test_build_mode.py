@@ -100,7 +100,8 @@ def test_chat_turn_streams_session_entries(build_client: TestClient) -> None:
                      "turn_completed"]
     tool_use = found[4]
     assert (tool_use["tool"], tool_use["text"]) == ("Write", "notes.txt")
-    assert found[-1]["text"] == "resumed=False bash=False restricted=True"
+    # Bash is available (safe commands auto-allowed, the rest go to the manager).
+    assert found[-1]["text"] == "resumed=False bash=True restricted=True"
     assert found[-1]["data"]["cost_usd"] == 0.01
 
     agent = build_client.get(f"/api/projects/{project['id']}/agents").json()[0]
@@ -168,9 +169,17 @@ def test_command_first_turn_vs_resume_and_safety_flags() -> None:
     assert later[later.index("--resume") + 1] == "sid" and "--session-id" not in later
     for flag in ("--restricted", "--strict-mcp-config", "--verbose"):
         assert flag in first
-    assert "Bash" not in first[first.index("--tools") + 1]
+    assert "Bash" in first[first.index("--tools") + 1].split(",")
     assert "--bare" not in first
+    # Without an approval tool anything not allowed is denied automatically ...
     assert first[first.index("--permission-prompts") + 1] == "none"
+    # ... with one, the manager decides (Section 14.5).
+    asked = build_command(spec(permission_prompt_tool="mcp__team__approval", allowed_tools=["mcp__team", "Bash(ls)"],
+                               mcp_config="{}"), ["claude"])
+    assert asked[asked.index("--permission-prompts") + 1] == "host"
+    assert asked[asked.index("--permission-prompt-tool") + 1] == "mcp__team__approval"
+    assert asked[asked.index("--allowedTools") + 1: asked.index("--allowedTools") + 3] == ["mcp__team", "Bash(ls)"]
+    assert asked[asked.index("--mcp-config") + 1] == "{}"
 
 
 def test_ollama_env_only_on_subprocess() -> None:

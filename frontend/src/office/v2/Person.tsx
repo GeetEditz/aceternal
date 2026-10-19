@@ -3,7 +3,7 @@ import { Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { Vector3, type Group } from "three";
 import { BUBBLE_MS, MOOD_MS, type OfficeAgent } from "../model";
-import { COFFEE, DOOR, LOUNGE, PROPS, route, seat, type Vec2 } from "../layout";
+import { COFFEE, DOOR, huddleSpot, LOUNGE, PROPS, route, seat, visitSpot, type Vec2 } from "../layout";
 import { useOffice } from "../officeStore";
 import { palette2 } from "./palette2";
 import { lookFor } from "./people";
@@ -17,6 +17,13 @@ const SIT_DOWN_MS = 1250; // Sitting_Enter
 /** With nothing to do for this long, an agent takes a coffee break on the sofa. */
 const REST_AFTER_MS = 25_000;
 const COFFEE_MS = 3200;
+/** How long a desk visit / a huddle lasts once the walker is there. */
+const VISIT_MS = 3800;
+const HUDDLE_MS = 5200;
+/** A visitor waits this long at most for the person to come back to their desk (e.g. from a break). */
+const VISIT_WAIT_MS = 10_000;
+/** A huddle waits this long at most for everyone to arrive, then breaks up together. */
+const HUDDLE_WAIT_MS = 12_000;
 
 /** Where each person currently is, so the camera can fly to them. */
 export const PositionsContext = createContext<Map<string, Vector3> | null>(null);
@@ -41,6 +48,18 @@ function targetFor(agent: OfficeAgent, slots: number, rest: Rest): Target {
     return { point: s.sit, facing: s.facing, seated: true, errand: false, prop: null };
   }
   if (agent.spot.kind === "door") return { point: DOOR.outside, facing: null, seated: false, errand: false, prop: null };
+  if (agent.spot.kind === "visit") {
+    if (agent.spot.seat < 0) {
+      const m = PROPS.manager;
+      return { point: m.approach, facing: Math.atan2(m.at[0] - m.approach[0], m.at[1] - m.approach[1]), seated: false, errand: true, prop: "visit" };
+    }
+    const v = visitSpot(agent.spot.seat, slots);
+    return { point: v.point, facing: v.facing, seated: false, errand: true, prop: "visit" };
+  }
+  if (agent.spot.kind === "huddle") {
+    const h = huddleSpot(agent.spot.slot, agent.spot.of);
+    return { point: h.point, facing: h.facing, seated: false, errand: true, prop: "huddle" };
+  }
   if (agent.spot.kind === "prop") {
     const p = PROPS[agent.spot.prop];
     const facing = Math.atan2(p.at[0] - p.approach[0], p.at[1] - p.approach[1]);
@@ -98,6 +117,13 @@ export function Person({
   const root = useRef<Group>(null);
   const departed = useOffice((s) => s.departed);
   const arrived = useOffice((s) => s.arrived);
+  const visited = useOffice((s) => s.visited);
+  // Who is in the stand-up circle ("id:slot:of,..."): a string, so it only re-renders on change.
+  const huddle = useOffice((s) =>
+    Object.values(s.office.agents)
+      .flatMap((a) => (a.spot.kind === "huddle" ? [`${a.ref.id}:${a.spot.slot}:${a.spot.of}`] : []))
+      .join(","),
+  );
 
   // --- breaks: derived from the event stream (no events for this agent for a while) ---
   const idle = agent.presence === "here" && agent.spot.kind === "desk" && (agent.status === "idle" || agent.status === "done");
@@ -123,6 +149,8 @@ export function Person({
   const errand = useRef(false);
   const pending = useRef<Target | null>(null);
   const dwellUntil = useRef(0);
+  const talkDone = useRef(true);
+  const arrivedAt = useRef(0);
   const sit = useRef<SitState>(target.seated && agent.presence === "here" ? "seated" : "standing");
   const sitUntil = useRef(0);
   const statusSince = useRef(performance.now());
@@ -159,8 +187,12 @@ export function Person({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetKey, agent.presence, slots]);
 
-  const bubbleVisible = agent.bubble != null && performance.now() - agent.bubble.at < BUBBLE_MS;
-  useExpiry(agent.bubble ? agent.bubble.at + BUBBLE_MS : null);
+  // A bubble may be scheduled a moment ahead (a reply once the visitor has walked over).
+  const bubbleAge = agent.bubble != null ? performance.now() - agent.bubble.at : -1;
+  const bubbleMs = agent.bubble?.ms ?? BUBBLE_MS;
+  const bubbleVisible = agent.bubble != null && bubbleAge >= 0 && bubbleAge < bubbleMs;
+  useExpiry(agent.bubble && bubbleAge < 0 ? agent.bubble.at : null);
+  useExpiry(agent.bubble ? agent.bubble.at + bubbleMs : null);
 
   useFrame((_, delta) => {
     const g = root.current;
@@ -197,7 +229,12 @@ export function Person({
           else if (agent.presence === "entering") arrived(agent.ref.id);
           if (errand.current) {
             errand.current = false;
-            dwellUntil.current = now + DWELL_MS;
+            const talking = goal.current.prop === "visit" || goal.current.prop === "huddle";
+            dwellUntil.current = now + (goal.current.prop === "visit" ? VISIT_MS : goal.current.prop === "huddle" ? HUDDLE_MS : DWELL_MS);
+            if (talking) {
+              talkDone.current = false;
+              arrivedAt.current = now;
+            }
           }
         }
       } else {
@@ -207,6 +244,27 @@ export function Person({
       }
       moving = true;
     } else if (!next) {
+      // Visiting someone who is away from their desk (a break): wait for them to come back.
+      if (!talkDone.current && agent.spot.kind === "visit" && agent.spot.who && now - arrivedAt.current < VISIT_WAIT_MS) {
+        const there = positions?.get(agent.spot.who);
+        const home = seat(agent.spot.seat, slots).sit;
+        if (!there || Math.hypot(there.x - home[0], there.z - home[1]) > 0.5) dwellUntil.current = Math.max(dwellUntil.current, now + 1500);
+      }
+      // A huddle starts once everyone is in the circle, and breaks up together.
+      if (!talkDone.current && agent.spot.kind === "huddle" && now - arrivedAt.current < HUDDLE_WAIT_MS) {
+        const missing = huddle.split(",").some((m) => {
+          const [id, slot, of] = m.split(":");
+          const there = id ? positions?.get(id) : undefined;
+          const spot = huddleSpot(Number(slot), Number(of)).point;
+          return !there || Math.hypot(there.x - spot[0], there.z - spot[1]) > 0.35;
+        });
+        if (missing) dwellUntil.current = Math.max(dwellUntil.current, now + HUDDLE_MS);
+      }
+      // Done talking: the model sends them back to their desk.
+      if (!talkDone.current && now >= dwellUntil.current && (goal.current.prop === "visit" || goal.current.prop === "huddle")) {
+        talkDone.current = true;
+        visited(agent.ref.id);
+      }
       if (pending.current && now >= dwellUntil.current) {
         const n = pending.current;
         pending.current = null;
@@ -242,6 +300,7 @@ export function Person({
     } else {
       // standing still
       if (celebrating) apply("dance", "none");
+      else if (goal.current.prop === "visit" || goal.current.prop === "huddle") apply("talk", "none");
       else if (now < dwellUntil.current || (goal.current.prop && goal.current.prop !== "manager" && working)) apply("interact", "none");
       else if (bubbleVisible || goal.current.prop === "manager") apply("talk", "none");
       else apply("idle", "none");
