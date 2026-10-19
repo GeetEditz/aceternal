@@ -69,6 +69,21 @@ export interface SprintClock {
   dawnAt?: number;
 }
 
+/** A handoff document on its way (the Tower drops it down the chute). */
+export interface DocDrop {
+  key: string;
+  fromRole: string;
+  toRole: string; // a role, "team" or "manager"
+  at: number;
+}
+
+/** A bug found in testing (glowing, crawling) until it is fixed (confetti). */
+export interface Bug {
+  id: string;
+  at: number;
+  fixedAt: number | null;
+}
+
 export interface OfficeState {
   mode: ProcessMode | "build" | null;
   phase: string | null;
@@ -76,6 +91,11 @@ export interface OfficeState {
   outcome: "success" | "failed" | "stopped" | null;
   board: Record<string, BoardNote>;
   clock: SprintClock | null;
+  /** Handoffs in flight (live only; the scene shows the newest few). */
+  docs: DocDrop[];
+  bugs: Record<string, Bug>;
+  /** The Reviewer's stamp. */
+  verdict: { verdict: "approve" | "reject"; at: number } | null;
 }
 
 export const BUBBLE_MS = 4500;
@@ -104,7 +124,11 @@ function settle(a: OfficeAgent): void {
   if (!away(a)) a.spot = { kind: "desk" };
 }
 
-export const emptyOffice = (): OfficeState => ({ mode: null, phase: null, agents: {}, outcome: null, board: {}, clock: null });
+export const emptyOffice = (): OfficeState => ({
+  mode: null, phase: null, agents: {}, outcome: null, board: {}, clock: null, docs: [], bugs: {}, verdict: null,
+});
+/** At most this many documents are in the air at once (20x replays stay calm). */
+export const MAX_DOCS = 4;
 
 const PAIR = new Set(["developer", "tester"]);
 
@@ -249,6 +273,11 @@ export function applyEvent(prev: OfficeState, e: AceternalEvent, live: boolean, 
     case "agent_message": {
       const from = touch(e.payload.from);
       say(from, e.payload.summary, live, now);
+      if (live) {
+        const to = e.payload.to;
+        const doc = { key: String(e.seq), fromRole: from.ref.role, toRole: typeof to === "string" ? to : to.role, at: now };
+        state.docs = [...state.docs, doc].slice(-MAX_DOCS);
+      }
       if (!live || from.presence === "leaving") break;
       // Keep saying it while walking over and talking.
       if (from.bubble) from.bubble = { ...from.bubble, ms: TALK_BUBBLE_MS, image: (e.payload.attachments?.length ?? 0) > 0 };
@@ -292,6 +321,8 @@ export function applyEvent(prev: OfficeState, e: AceternalEvent, live: boolean, 
       if (state.clock) state.clock = { ...state.clock, ended: true, endedAt: live ? now : -Infinity };
       break;
     case "mission_started":
+      // A Waterfall mission works in the Tower; Free and Agile in the Open Studio.
+      state.mode = e.payload.mission.process === "waterfall" ? "waterfall" : "build";
       state.clock = { label: e.payload.mission.process === "agile" ? "Sprint 1" : "Mission", at: live ? now : -Infinity, ended: false, endedAt: 0 };
       break;
     case "mission_completed":
@@ -307,7 +338,16 @@ export function applyEvent(prev: OfficeState, e: AceternalEvent, live: boolean, 
       if (a.bubble) a.bubble = { ...a.bubble, at: now + 2200, ms: 9000 };
       break;
     }
+    case "bug_fixed": {
+      const bug = state.bugs[e.payload.id];
+      if (bug) state.bugs = { ...state.bugs, [bug.id]: { ...bug, fixedAt: live ? now : -Infinity } };
+      break;
+    }
+    case "review_verdict":
+      state.verdict = { verdict: e.payload.verdict, at: live ? now : -Infinity };
+      break;
     case "bug_found": {
+      state.bugs = { ...state.bugs, [e.payload.id]: { id: e.payload.id, at: live ? now : -Infinity, fixedAt: null } };
       // The Developer who wrote it is frustrated for a moment.
       const dev = Object.values(state.agents).find((x) => x.ref.role === "developer");
       if (dev) feel(touch(dev.ref), "frustrated", live, now);

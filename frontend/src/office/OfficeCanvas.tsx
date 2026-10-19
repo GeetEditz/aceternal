@@ -12,6 +12,8 @@ import { palette2 } from "./v2/palette2";
 import { PositionsContext } from "./v2/Person";
 import { Studio2 } from "./v2/Studio2";
 import { daylight } from "./v2/daylight";
+import { Tower, towerBounds } from "./v2/Tower";
+import { floorOfPhase } from "./towerLayout";
 
 export type Graphics = "high" | "low";
 
@@ -38,7 +40,18 @@ function Driver({ runId }: { runId: string }) {
 // Slightly right of and behind the centre, so the window band and filing cabinets are in view.
 /** The room's real bounds: the home view frames exactly this. */
 const ROOM_BOX = new Box3(new Vector3(-ROOM.width / 2, 0, -ROOM.depth / 2 - 0.3), new Vector3(ROOM.width / 2, ROOM.wallHeight, ROOM.depth / 2));
-const HOME_DIRECTION = new Vector3(1, 0.95, 1).normalize();
+const STUDIO_DIRECTION = new Vector3(1, 0.95, 1).normalize();
+// The Tower is a cut-away doll's house: look at it from the front, slightly from the right and above.
+const TOWER_DIRECTION = new Vector3(0.45, 0.32, 1).normalize();
+
+/** What the home view frames: the studio, the whole Tower, or the Tower's active floor. */
+function useFraming(): { box: Box3; direction: Vector3; key: string } {
+  const tower = useOffice((s) => s.office.mode === "waterfall");
+  const floor = useOffice((s) => (s.office.mode === "waterfall" ? floorOfPhase(s.office.phase) : null));
+  if (!tower) return { box: ROOM_BOX, direction: STUDIO_DIRECTION, key: "studio" };
+  const b = towerBounds(floor);
+  return { box: new Box3(new Vector3(...b.min), new Vector3(...b.max)), direction: TOWER_DIRECTION, key: `tower-${floor ?? "all"}` };
+}
 
 /**
  * Camera: a close, slightly low view that fits the whole studio into its
@@ -53,6 +66,9 @@ function CameraRig({ focusId, positions, resetSignal }: { focusId: string | null
   const focused = useRef<string | null>(null);
 
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
+  const framing = useFraming();
+  const HOME_DIRECTION = framing.direction;
+  const FRAME_BOX = framing.box;
 
   /**
    * Distance at which every corner of the room fits this panel, keeping our
@@ -68,9 +84,9 @@ function CameraRig({ focusId, positions, resetSignal }: { focusId: string | null
     const right = new Vector3().crossVectors(forward, new Vector3(0, 1, 0)).normalize();
     const up = new Vector3().crossVectors(right, forward).normalize();
     let d = 0;
-    for (const x of [ROOM_BOX.min.x, ROOM_BOX.max.x])
-      for (const y of [ROOM_BOX.min.y, ROOM_BOX.max.y])
-        for (const z of [ROOM_BOX.min.z, ROOM_BOX.max.z]) {
+    for (const x of [FRAME_BOX.min.x, FRAME_BOX.max.x])
+      for (const y of [FRAME_BOX.min.y, FRAME_BOX.max.y])
+        for (const z of [FRAME_BOX.min.z, FRAME_BOX.max.z]) {
           const p = new Vector3(x, y, z).sub(centre);
           const along = p.dot(HOME_DIRECTION); // towards the camera
           d = Math.max(d, along + Math.abs(p.dot(right)) / tanH, along + Math.abs(p.dot(up)) / tanV);
@@ -81,8 +97,9 @@ function CameraRig({ focusId, positions, resetSignal }: { focusId: string | null
   const goHome = (smooth: boolean) => {
     const c = controls.current;
     if (!c) return;
-    const centre = ROOM_BOX.getCenter(new Vector3());
-    centre.y = 0.6; // look at the floor plan, not mid-wall
+    const centre = FRAME_BOX.getCenter(new Vector3());
+    // The studio: look at the floor plan, not mid-wall. A Tower floor: a little below its middle.
+    centre.y = framing.key === "studio" ? 0.6 : framing.key === "tower-all" ? centre.y : FRAME_BOX.min.y + 1.15;
     const eye = centre.clone().addScaledVector(HOME_DIRECTION, fitDistance(centre));
     void c.setLookAt(eye.x, eye.y, eye.z, centre.x, centre.y, centre.z, smooth);
   };
@@ -91,6 +108,15 @@ function CameraRig({ focusId, positions, resetSignal }: { focusId: string | null
   useEffect(() => {
     if (!focused.current) goHome(false);
   }, [size.width, size.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The scene changed (Studio <-> Tower) or the Tower's active floor did: glide there.
+  const firstFrame = useRef(true);
+  useEffect(() => {
+    if (firstFrame.current) {
+      firstFrame.current = false;
+      return;
+    }
+    if (!focused.current) goHome(true);
+  }, [framing.key]); // eslint-disable-line react-hooks/exhaustive-deps
   // Dev builds only: let screenshot scripts aim the camera.
   useEffect(() => {
     if (import.meta.env.DEV) (window as unknown as { __aceCam?: CameraControls | null }).__aceCam = controls.current;
@@ -135,6 +161,12 @@ function CameraRig({ focusId, positions, resetSignal }: { focusId: string | null
       dollyToCursor
     />
   );
+}
+
+/** Waterfall works in the Tower; Agile, Free and plain Build Mode in the Open Studio. */
+function SceneSwitch({ selectedId, onSelect, onOpenBoard }: { selectedId: string | null; onSelect: (id: string) => void; onOpenBoard?: () => void }) {
+  const tower = useOffice((s) => s.office.mode === "waterfall");
+  return tower ? <Tower selectedId={selectedId} onSelect={onSelect} /> : <Studio2 selectedId={selectedId} onSelect={onSelect} onOpenBoard={onOpenBoard} />;
 }
 
 /** If the v2 assets ever fail to load, show the v1 studio instead of a blank office. */
@@ -296,7 +328,7 @@ export function OfficeCanvas({
             <Suspense fallback={null}>
               <Environment files="/assets/hdri/studio.hdr" environmentIntensity={0.6} />
               <SceneBoundary fallback={<StudioScene selectedId={selectedId} onSelect={onSelect} />}>
-                <Studio2 selectedId={selectedId} onSelect={onSelect} onOpenBoard={onOpenBoard} />
+                <SceneSwitch selectedId={selectedId} onSelect={onSelect} onOpenBoard={onOpenBoard} />
               </SceneBoundary>
             </Suspense>
             {!high && <ContactShadows position={[0, 0.003, 0]} scale={[ROOM.width, ROOM.depth]} resolution={512} blur={2.4} far={2} opacity={0.35} />}

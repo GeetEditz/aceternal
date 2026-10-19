@@ -26,7 +26,7 @@ const H = ROOM.wallHeight;
 const T = 0.15;
 
 const matCache = new Map<string, MeshStandardMaterial | MeshBasicMaterial>();
-function mat(key: PaletteKey | string, opts: { rough?: number; metal?: number; map?: Texture; emissive?: Color; intensity?: number; basic?: boolean } = {}) {
+export function mat(key: PaletteKey | string, opts: { rough?: number; metal?: number; map?: Texture; emissive?: Color; intensity?: number; basic?: boolean } = {}) {
   const id = `${key}|${opts.rough ?? ""}|${opts.metal ?? ""}|${opts.map?.uuid ?? ""}|${opts.emissive?.getHexString() ?? ""}|${opts.intensity ?? ""}|${opts.basic ?? ""}`;
   const hit = matCache.get(id);
   if (hit) return hit;
@@ -46,7 +46,7 @@ function mat(key: PaletteKey | string, opts: { rough?: number; metal?: number; m
   return m;
 }
 
-function Box({ size, at, material, cast = true, children }: { size: [number, number, number]; at: [number, number, number]; material: MeshStandardMaterial | MeshBasicMaterial; cast?: boolean; children?: ReactNode }) {
+export function Box({ size, at, material, cast = true, children }: { size: [number, number, number]; at: [number, number, number]; material: MeshStandardMaterial | MeshBasicMaterial; cast?: boolean; children?: ReactNode }) {
   return (
     <mesh position={at} material={material} castShadow={cast} receiveShadow>
       <boxGeometry args={size} />
@@ -55,7 +55,8 @@ function Box({ size, at, material, cast = true, children }: { size: [number, num
   );
 }
 
-const place = (s: PropSpot) => ({ position: [s.at[0], 0, s.at[1]] as [number, number, number], rotation: [0, s.rotation, 0] as [number, number, number] });
+export type GroupPlace = { position: [number, number, number]; rotation: [number, number, number] };
+const place = (s: PropSpot): GroupPlace => ({ position: [s.at[0], 0, s.at[1]] as [number, number, number], rotation: [0, s.rotation, 0] as [number, number, number] });
 
 // --- room shell -------------------------------------------------------------------
 
@@ -213,8 +214,19 @@ function SprintClock() {
 // --- desks ---------------------------------------------------------------------------
 
 function Workstation({ index, slots, status }: { index: number; slots: number; status: AgentStatus | null }) {
-  const p = palette2();
   const s = seat(index, slots);
+  return <DeskUnit index={index} status={status} position={[s.desk[0], 0, s.desk[1]]} rotation={s.facing} />;
+}
+
+/** One standard workstation (desk, chair, monitor with code, lamp showing status), wherever it stands. */
+export function DeskUnit({ index, status, position, rotation, chair = true }: {
+  index: number;
+  status: AgentStatus | null;
+  position: [number, number, number];
+  rotation: number;
+  chair?: boolean;
+}) {
+  const p = palette2();
   const lit = status && status !== "idle" ? p.status[status] : null;
   const screen = useMemo(() => codeScreen(index), [index]);
   const at = (name: string, y: number = DESK.top): [number, number, number] => {
@@ -225,14 +237,15 @@ function Workstation({ index, slots, status }: { index: number; slots: number; s
   // Desk local space: -z is the person's side, +z faces the stand-up circle.
   // Every desk uses the same standard layout (deskLayout.ts, overlap-tested).
   return (
-    <group position={[s.desk[0], 0, s.desk[1]]} rotation={[0, s.facing, 0]}>
+    <group position={position} rotation={[0, rotation, 0]}>
       <Kenney name="desk" position={[0, 0, DESK_MODEL_Z]} rotation={Math.PI} />
-      <DeskChair index={index} />
+      {chair && <DeskChair index={index} />}
       <Monitor position={at("monitor")} rotation={Math.PI} code={screen} status={status} />
       <Kenney name="computerKeyboard" position={at("keyboard")} rotation={Math.PI} />
       <Kenney name="computerMouse" position={at("mouse")} rotation={Math.PI} />
       <Kenney name="lampSquareTable" position={at("lamp")} glow={lit ? { material: "lamp", color: lit } : undefined} />
-      {lit && <pointLight position={[toLocalX(lamp.x), DESK.top + 0.45, lamp.z - 0.1]} color={lit} intensity={0.9} distance={1.6} decay={2} />}
+      {/* Always present (intensity 0 when idle): changing the number of lights recompiles every shader. */}
+      <pointLight position={[toLocalX(lamp.x), DESK.top + 0.45, lamp.z - 0.1]} color={lit ?? p.status.idle} intensity={lit ? 0.9 : 0} distance={1.6} decay={2} />
       <mesh position={[toLocalX(item("mug").x), DESK.top + 0.05, item("mug").z]} castShadow>
         <cylinderGeometry args={[0.045, 0.04, 0.1, 16]} />
         <meshStandardMaterial color={[p.fabricWarm, p.rug2, p.rug, p.fabric][index % 4]} roughness={0.5} />
@@ -298,10 +311,10 @@ function TaskBoard({ onOpen }: { onOpen?: () => void }) {
   );
 }
 
-function FilingCabinets() {
+export function FilingCabinets({ at }: { at?: GroupPlace } = {}) {
   const s = PROPS.cabinet;
   return (
-    <group {...place(s)}>
+    <group {...(at ?? place(s))}>
       {[-0.9, 0, 0.9].map((x) => (
         <Kenney key={x} name="kitchenCabinet" position={[x, 0, 0]} />
       ))}
@@ -312,11 +325,11 @@ function FilingCabinets() {
   );
 }
 
-function TestRunner({ active }: { active: boolean }) {
+export function TestRunner({ active, at }: { active: boolean; at?: GroupPlace }) {
   const p = palette2();
   const s = PROPS.test_runner;
   return (
-    <group {...place(s)}>
+    <group {...(at ?? place(s))}>
       <Box size={[1.1, 1.4, 0.75]} at={[0, 0.7, 0]} material={mat("metal", { rough: 0.45, metal: 0.4 })} />
       <mesh position={[0, 1.0, 0.38]}>
         <planeGeometry args={[0.7, 0.4]} />
@@ -332,11 +345,11 @@ function TestRunner({ active }: { active: boolean }) {
   );
 }
 
-function QualityScanner({ active }: { active: boolean }) {
+export function QualityScanner({ active, at }: { active: boolean; at?: GroupPlace }) {
   const p = palette2();
   const s = PROPS.scanner;
   return (
-    <group {...place(s)}>
+    <group {...(at ?? place(s))}>
       {[-0.55, 0.55].map((x) => (
         <Box key={x} size={[0.14, 1.9, 0.5]} at={[x, 0.95, 0]} material={mat("metalLight", { rough: 0.4, metal: 0.3 })} />
       ))}
