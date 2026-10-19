@@ -171,7 +171,7 @@ export function OllamaChecklist() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model]);
 
-  const allOk = ready && test.ok;
+  const allOk = ready && (test.ok || test.status === "warning");
   const ollamaDetail =
     ollama.status === "outdated"
       ? `${ollama.result?.detail}. Update Ollama.`
@@ -248,7 +248,18 @@ export function OllamaChecklist() {
           detail={test.status === "checking" ? `running one tiny turn on ${model}… (the first load can take a minute)` : test.result?.detail}
           onRecheck={test.run}
         >
-          <p className="text-status-blocked">{test.result?.detail}</p>
+          {test.status === "warning" && test.result?.fix ? (
+            <>
+              <p className="text-status-tool">{test.result.detail}</p>
+              <CodeBox
+                label={`1. Set it (${info ? OS_NAME[info.os] : "your computer"}):`}
+                command={(test.result.fix as Record<string, string>)[info?.os === "macos" ? "mac" : info?.os ?? "windows"] ?? ""}
+              />
+              <p className="text-sm text-muted-foreground">2. Quit Ollama (its icon in the system tray / menu bar) and start it again, then press Check again.</p>
+            </>
+          ) : (
+            <p className="text-status-blocked">{test.result?.detail}</p>
+          )}
         </Step>
       </ol>
 

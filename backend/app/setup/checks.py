@@ -12,6 +12,7 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -202,6 +203,12 @@ async def probe_model(env: SetupEnv, model: str) -> str | None:
         async with env.http(timeout=180) as client:
             res = await client.post("/api/generate", json={"model": model, "prompt": "OK", "stream": False,
                                                           "options": {"num_predict": 1}})
+    except httpx.TimeoutException:
+        size = await _model_size_gb(env, model)
+        ram = system_memory_gb()
+        need = f" (it needs about {size:.0f} GB; this computer has {ram:.0f} GB of RAM)" if size and ram else ""
+        return (f"TOO_BIG:{model} did not answer within 3 minutes: it is probably too big for this computer's "
+                f"memory{need}. Pick a smaller model")
     except httpx.HTTPError as exc:
         return f"Ollama did not answer: {exc}"
     if res.status_code == 200:
@@ -223,6 +230,8 @@ async def test_turn(env: SetupEnv, engine: Literal["claude", "ollama"], model: s
         return {"status": "missing", "detail": "Pick a model first"}
     if engine == "ollama" and model:
         problem = await probe_model(env, model)
+        if problem and problem.startswith("TOO_BIG:"):
+            return {"status": "error", "detail": problem[len("TOO_BIG:"):] + ".", "seconds": 0}
         if problem:
             return {"status": "error", "detail": f"Ollama could not run {model}: {problem}. Update or reinstall Ollama, then check again.",
                     "seconds": 0}
@@ -243,5 +252,51 @@ async def test_turn(env: SetupEnv, engine: Literal["claude", "ollama"], model: s
     seconds = round(time.monotonic() - started, 1)
     if not result.ok:
         return {"status": "error", "detail": result.error or "the test turn failed", "seconds": seconds}
+    if engine == "ollama" and model:
+        from app.build.vision import MIN_CONTEXT, context_advice, ollama_context_length
+
+        ctx = await ollama_context_length(model)
+        if ctx is not None and ctx < MIN_CONTEXT:
+            return {"status": "warning", "reply": result.text.strip()[:200], "seconds": seconds, "context": ctx,
+                    "detail": f"Replied in {seconds}s, but: {context_advice(ctx)}",
+                    "fix": {"windows": f"setx OLLAMA_CONTEXT_LENGTH {MIN_CONTEXT}",
+                            "mac": f"launchctl setenv OLLAMA_CONTEXT_LENGTH {MIN_CONTEXT}",
+                            "linux": f"systemctl edit ollama  # add: Environment=OLLAMA_CONTEXT_LENGTH={MIN_CONTEXT}"}}
     return {"status": "ok", "reply": result.text.strip()[:200], "seconds": seconds,
             "detail": f"Replied in {seconds}s"}
+
+
+async def _model_size_gb(env: SetupEnv, model: str) -> float | None:
+    try:
+        async with env.http() as client:
+            res = await client.get("/api/tags")
+        for m in res.json().get("models", []):
+            if m.get("name") == model:
+                return float(m.get("size") or 0) / 1e9 or None
+    except (httpx.HTTPError, ValueError):
+        pass
+    return None
+
+
+def system_memory_gb() -> float | None:
+    """Total RAM, without extra packages."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+            stat = MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat))
+            return stat.ullTotalPhys / 1e9
+        import os
+
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1e9
+    except (OSError, ValueError, AttributeError):
+        return None

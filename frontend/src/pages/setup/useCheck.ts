@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type CheckStatus = "waiting" | "checking" | "ok" | "missing" | "outdated" | "error";
+export type CheckStatus = "waiting" | "checking" | "ok" | "warning" | "missing" | "outdated" | "error";
 
 export interface CheckResult {
   status: Exclude<CheckStatus, "waiting" | "checking">;

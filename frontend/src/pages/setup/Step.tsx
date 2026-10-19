@@ -8,6 +8,7 @@ const ICON: Record<CheckStatus, ReactNode> = {
   waiting: <Circle className="size-5 text-muted-foreground/50" />,
   checking: <Loader2 className="size-5 animate-spin text-muted-foreground" />,
   ok: <CheckCircle2 className="size-5 text-status-done" />,
+  warning: <AlertCircle className="size-5 text-status-tool" />,
   missing: <XCircle className="size-5 text-status-blocked" />,
   error: <XCircle className="size-5 text-status-blocked" />,
   outdated: <AlertCircle className="size-5 text-status-tool" />,
@@ -17,6 +18,7 @@ const LABEL: Record<CheckStatus, string> = {
   waiting: "waiting",
   checking: "checking…",
   ok: "done",
+  warning: "works, with a problem",
   missing: "missing",
   error: "failed",
   outdated: "update needed",
@@ -41,7 +43,7 @@ export function Step({
   alwaysOpen?: boolean;
   children?: ReactNode;
 }) {
-  const failing = status === "missing" || status === "error" || status === "outdated";
+  const failing = status === "missing" || status === "error" || status === "outdated" || status === "warning";
   return (
     <li className="border-b py-4 last:border-b-0" data-step={n} data-status={status}>
       <div className="flex items-start gap-3">

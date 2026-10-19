@@ -102,6 +102,7 @@ class AgentSupervisor:
         self._stalls: dict[str, int] = {}
         self._reports: dict[str, str] = {}  # mission id -> the lead's last message to the manager
         self.running: set[str] = set()  # agents inside a turn right now
+        self._ctx_warned: set[str] = set()
         self.peak_running = 0
         self.team = TeamTools(self)
         self.approvals = ApprovalCenter()
@@ -430,6 +431,11 @@ class AgentSupervisor:
             self._cancel.pop(agent_id, None)
             self.running.discard(agent_id)
 
+        if agent.engine == "ollama" and agent_id not in self._ctx_warned:
+            ctx = await vision.ollama_context_length(agent.model)
+            if ctx is not None and ctx < vision.MIN_CONTEXT:
+                self._ctx_warned.add(agent_id)
+                await self._emit(project, agent, {"kind": "system", "text": vision.context_advice(ctx), "is_error": True})
         agent, _ = self._load(agent_id)
         tripped = watch.tripped
         if tripped:
