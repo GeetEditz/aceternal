@@ -11,6 +11,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
+from app.build import attachments as atts
+from app.build import vision
 from app.build.briefing import active_mission, default_instructions, mission_view
 from app.build.supervisor import AgentSupervisor, lead_of, team_of
 from app.config import get_settings
@@ -41,7 +43,7 @@ def _mission(session: Session, mission_id: str) -> Mission:
 
 def _view(session: Session, mission: Mission) -> dict[str, Any]:
     agents = {a.id: a for a in session.exec(select(Agent).where(Agent.project_id == mission.project_id)).all()}
-    return {**mission_view(mission, agents), "project_id": mission.project_id,
+    return {**mission_view(mission, agents, session), "project_id": mission.project_id,
             "created_at": mission.created_at.isoformat(),
             "finished_at": mission.finished_at.isoformat() if mission.finished_at else None}
 
@@ -69,6 +71,7 @@ def mission_defaults(project_id: str, session: Session = Depends(get_session)) -
 class BriefIn(BaseModel):
     agent_id: str
     instructions: str = Field(default="", max_length=4000)
+    attachments: list[str] = []
 
 
 class StartMission(BaseModel):
@@ -76,6 +79,10 @@ class StartMission(BaseModel):
     process: Literal["free", "agile", "waterfall"] = "free"
     briefs: list[BriefIn] = []
     turn_budget: int | None = Field(default=None, ge=1, le=500)
+    attachments: list[str] = []  # images for the goal (everyone sees them)
+    # The manager saw the "can't see images" warning and starts anyway: those
+    # agents get the image paths with a note that they cannot view them.
+    text_only_ok: bool = False
 
 
 @router.post("/projects/{project_id}/missions", status_code=201)
@@ -91,9 +98,22 @@ async def start_mission(project_id: str, req: StartMission, session: Session = D
     unknown = set(given) - {a.id for a in team}
     if unknown:
         raise HTTPException(400, f"not on the team: {', '.join(sorted(unknown))}")
-    briefs = [{"agent_id": a.id, "instructions": given.get(a.id) or default_instructions(a.role)} for a in team]
+    images = {b.agent_id: b.attachments for b in req.briefs}
+    try:
+        atts.resolve(session, project_id, req.attachments)
+        for ids in images.values():
+            atts.resolve(session, project_id, ids)
+    except atts.AttachmentError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not req.text_only_ok:
+        blind = [a for a in team if (req.attachments or images.get(a.id)) and await vision.can_see_images(a) is False]
+        if blind:
+            raise HTTPException(409, {"code": "no_vision", "message": " ".join(vision.warning(a) for a in blind),
+                                      "agents": [a.id for a in blind]})
+    briefs = [{"agent_id": a.id, "instructions": given.get(a.id) or default_instructions(a.role),
+               "attachments": images.get(a.id, [])} for a in team]
     mission = Mission(id=uuid.uuid4().hex[:12], project_id=project_id, goal=req.goal.strip(), process=req.process,
-                      briefs_json=json.dumps(briefs),
+                      briefs_json=json.dumps(briefs), attachments_json=json.dumps(req.attachments),
                       turn_budget=req.turn_budget or get_settings().mission_turn_budget)
     session.add(mission)
     session.commit()

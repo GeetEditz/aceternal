@@ -41,11 +41,22 @@ export interface AgentStatusPayload {
   status: AgentStatus;
 }
 
+/** An image sent with a message; the file is served at /api/attachments/<id>. */
+export interface AttachmentRef {
+  id: string;
+  name: string;
+  media_type: string;
+  width: number;
+  height: number;
+}
+
 export interface AgentMessagePayload {
   from: AgentRef;
   to: Recipient;
   summary: string;
   full_text: string;
+  /** Optional: absent on events recorded before images existed. */
+  attachments?: AttachmentRef[];
 }
 
 export interface PhaseChangedPayload {
@@ -203,6 +214,7 @@ export type MissionOutcome = "success" | "budget" | "stalled" | "stopped" | "fai
 export interface MissionBrief {
   agent: AgentRef;
   instructions: string;
+  attachments?: AttachmentRef[];
 }
 
 export interface MissionView {
@@ -215,6 +227,8 @@ export interface MissionView {
   turns_used: number;
   turn_budget: number;
   summary: string | null;
+  /** Images attached to the goal. */
+  attachments?: AttachmentRef[];
 }
 
 export interface MissionPayload {

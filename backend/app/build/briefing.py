@@ -120,16 +120,25 @@ def brief_text(mission: Mission, agent: Agent, team: list[Agent], briefs: dict[s
     return "\n".join(parts)
 
 
-def mission_view(mission: Mission, agents: dict[str, Agent]) -> dict[str, Any]:
+def mission_view(mission: Mission, agents: dict[str, Agent], session: Session | None = None) -> dict[str, Any]:
     import json
+
+    from app.build.attachments import ref
+    from app.models import Attachment
+
+    def refs(ids: list[str]) -> list[dict[str, Any]]:
+        if session is None:
+            return []
+        return [ref(x) for i in ids if (x := session.get(Attachment, i)) is not None]
 
     briefs = []
     for b in json.loads(mission.briefs_json):
         a = agents.get(b["agent_id"])
         if a is not None:
-            briefs.append({"agent": a.ref(), "instructions": b["instructions"]})
+            briefs.append({"agent": a.ref(), "instructions": b["instructions"], "attachments": refs(b.get("attachments", []))})
     return {
         "id": mission.id, "goal": mission.goal, "process": mission.process, "status": mission.status,
         "outcome": mission.outcome, "briefs": briefs, "turns_used": mission.turns_used,
         "turn_budget": mission.turn_budget, "summary": mission.summary,
+        "attachments": refs(json.loads(mission.attachments_json or "[]")),
     }

@@ -501,6 +501,14 @@ All Build Mode runs also record metrics (Section 10) so real projects add to the
 ### 14.8 Preview
 - A **Preview station** prop in the office: when an agent starts a dev server (after approval), its URL appears in the UI with an "Open preview" button.
 
+### 14.10 Images in prompts
+- The manager can attach images (PNG / JPG / WEBP / GIF, at most 10 MB each, 5 per message) by paste, drag and drop or the paperclip: in the chat input, in direct messages to any agent, and in the mission briefing (the shared goal and each agent's box). The browser downscales images to a longest side of 2000 px before uploading; the backend checks the real type from the file's first bytes.
+- Files live in the project at `.aceternal/attachments/<id>.<ext>` (gitignored); metadata in SQLite (`Attachment`).
+- Delivery (verified with Claude Code 2.1.302): when a turn has images, the prompt goes in with `--input-format stream-json` as one user message with base64 image content blocks (they stay in the session across `--resume`), and the prompt text also lists each image's path so the agent can look again with Read or pass it on. Images beyond about 6 MB per turn are given by path only (Claude Code caps piped stdin at 10 MB).
+- Agents forward images with `send_message(..., attachments=[...])` (attachment paths or image files inside the project).
+- Ollama agents: vision comes from Ollama's `/api/show` capabilities ("vision"). A message with images to an agent whose model cannot see them is refused with "<Agent>'s model can't see images. Send text only, or switch this agent to Claude / a vision model"; images are never dropped silently. Agents can switch engine (`PATCH /api/agents/{id}`).
+- Events carry `attachments` (id, name, media_type, width, height) on `agent_message`, `MissionView` (goal) and `MissionBrief`; manager messages carry them in `session_entry.data`. Replays show the images while the files exist, a placeholder otherwise.
+
 ### 14.9 Events
 Reuse the Section 8 events. Add only what is needed, e.g. `task_created` / `task_updated`, `agent_hired` / `agent_removed`, `inbox_delivered`, `merge_completed`, `preview_ready`, `circuit_breaker`. Ask me before changing existing event fields.
 H2 added `mission_started` / `mission_updated` / `mission_completed` and `approval_resolved` (new types only). Agent-to-agent messages reuse `agent_message`; approvals reuse `approval_request`.

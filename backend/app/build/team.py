@@ -14,10 +14,11 @@ from typing import TYPE_CHECKING, Any
 
 from sqlmodel import Session
 
-from app.build import board, briefing
+from app.build import attachments as atts
+from app.build import board, briefing, vision
 from app.db import get_engine
 from app.events import broadcaster
-from app.models import Agent, Mission, Project, TaskLog
+from app.models import Agent, Attachment, Mission, Project, TaskLog
 
 if TYPE_CHECKING:
     from app.build.supervisor import AgentSupervisor
@@ -107,9 +108,29 @@ def resolve_recipient(c: Caller, to: str) -> Agent | str:
     raise ToolError(f"nobody called {to!r} on the team. Use a name, \"team\" or \"manager\". Team: {names}")
 
 
+def resolve_attachments(c: Caller, items: list[Any]) -> list[Attachment]:
+    """Attachment ids, their .aceternal/attachments paths, or any image file in the project."""
+    if len(items) > atts.MAX_PER_MESSAGE:
+        raise ToolError(f"at most {atts.MAX_PER_MESSAGE} images per message")
+    out: list[Attachment] = []
+    for item in items:
+        key = str(item).strip().replace("\\", "/")
+        stem = key.rsplit("/", 1)[-1].split(".", 1)[0]
+        found = c.session.get(Attachment, stem) if key.startswith((".aceternal/attachments/", stem)) else None
+        if found is not None and found.project_id == c.project.id:
+            out.append(found)
+            continue
+        try:
+            out.append(atts.from_project_file(c.session, c.project, key, created_by=c.agent.id))
+        except atts.AttachmentError as exc:
+            raise ToolError(str(exc)) from exc
+    return out
+
+
 async def send_message(t: "TeamTools", c: Caller, args: dict[str, Any]) -> str:
     text = str(args.get("text", "")).strip()
-    if not text:
+    images = resolve_attachments(c, list(args.get("attachments") or []))
+    if not text and not images:
         raise ToolError("text is empty")
     text = text[:MAX_MESSAGE_CHARS]
     target = resolve_recipient(c, str(args.get("to", "")))
@@ -117,23 +138,32 @@ async def send_message(t: "TeamTools", c: Caller, args: dict[str, Any]) -> str:
         raise ToolError("that is you; message a teammate, \"team\" or \"manager\"")
     to_field: Any = target.ref() if isinstance(target, Agent) else target
     await broadcaster.emit(c.project.run_id, "agent_message", {
-        "from": c.agent.ref(), "to": to_field, "summary": _summary(text), "full_text": text,
+        "from": c.agent.ref(), "to": to_field, "summary": _summary(text or "(image)"), "full_text": text,
+        "attachments": [atts.ref(a) for a in images],
     })
+    ids = [a.id for a in images]
+    blind: list[str] = []
+    for a in (c.team if target == "team" else [target] if isinstance(target, Agent) else []):
+        if images and a.id != c.agent.id and await vision.can_see_images(a) is False:
+            blind.append(a.name)
+    tail = (f" Note: {', '.join(blind)} can't see images (their model has no vision); describe what matters in text."
+            if blind else "")
     sup = t.supervisor
     if target == "manager":
         if c.mission_id and c.is_lead:
             sup.note_report(c.mission_id, text)
-        return "Sent to the manager."
+        return "Sent to the manager." + (f" With {len(images)} image(s)." if images else "")
     if target == "team":
         others = [a for a in c.team if a.id != c.agent.id]
         for a in others:
             # Broadcasts are read at the next turn; they do not wake everyone up.
             sup.deliver(c.session, c.project.id, a.id, c.agent.id, f"(to the whole team) {text}",
-                        kind="broadcast", mission_id=c.mission_id, wake=False)
-        return f"Posted to the team ({len(others)} teammates read it in their next turn)."
+                        kind="broadcast", mission_id=c.mission_id, wake=False, attachments=ids)
+        return f"Posted to the team ({len(others)} teammates read it in their next turn).{tail}"
     assert isinstance(target, Agent)
-    sup.deliver(c.session, c.project.id, target.id, c.agent.id, text, mission_id=c.mission_id)
-    return f"Delivered to {target.name}. They will be woken to read it."
+    sup.deliver(c.session, c.project.id, target.id, c.agent.id, text, mission_id=c.mission_id, attachments=ids)
+    extra = f" with {len(images)} image(s)" if images else ""
+    return f"Delivered to {target.name}{extra}. They will be woken to read it.{tail}"
 
 
 async def read_inbox(t: "TeamTools", c: Caller, args: dict[str, Any]) -> str:
@@ -315,8 +345,13 @@ async def approval(t: "TeamTools", c: Caller, args: dict[str, Any]) -> str:
 TOOLS: list[Tool] = [
     Tool("send_message", "Send a message to a teammate (by name or role), to \"team\" (everyone, read at their "
          "next turn) or to \"manager\" (the human). Direct messages wake the recipient.",
-         {"type": "object", "properties": {"to": _str(desc="teammate name or role, \"team\" or \"manager\""),
-                                           "text": _str(desc="the message")}, "required": ["to", "text"]},
+         {"type": "object", "properties": {
+             "to": _str(desc="teammate name or role, \"team\" or \"manager\""),
+             "text": _str(desc="the message"),
+             "attachments": {"type": "array", "items": {"type": "string"}, "maxItems": 5,
+                             "description": "optional images to pass on: attachment paths you were given "
+                                            "(.aceternal/attachments/...) or image files in the project"},
+         }, "required": ["to", "text"]},
          send_message),
     Tool("read_inbox", "Read new messages that arrived since your turn started.",
          {"type": "object", "properties": {}}, read_inbox),

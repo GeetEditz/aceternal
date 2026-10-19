@@ -26,6 +26,8 @@ export interface Bubble {
   at: number; // ms timestamp when it appears (may be a moment ahead)
   /** How long it stays up (default BUBBLE_MS); longer while walking over to talk. */
   ms?: number;
+  /** The message came with images: the bubble shows a small image icon. */
+  image?: boolean;
 }
 
 export interface OfficeAgent {
@@ -220,7 +222,7 @@ export function applyEvent(prev: OfficeState, e: AceternalEvent, live: boolean, 
       say(from, e.payload.summary, live, now);
       if (!live || from.presence === "leaving") break;
       // Keep saying it while walking over and talking.
-      if (from.bubble) from.bubble = { ...from.bubble, ms: TALK_BUBBLE_MS };
+      if (from.bubble) from.bubble = { ...from.bubble, ms: TALK_BUBBLE_MS, image: (e.payload.attachments?.length ?? 0) > 0 };
       const to = e.payload.to;
       if (to === "manager") {
         from.spot = { kind: "visit", seat: -1 };

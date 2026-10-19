@@ -156,6 +156,8 @@ export function ProjectOffice() {
         />
         {selected && (
           <InputBar
+            projectId={project.id}
+            onAgentsChanged={() => void b.refreshAgents()}
             agents={b.agents}
             agent={selected}
             lines={selectedLines}
@@ -298,6 +300,7 @@ export function MissionsRoute() {
 export function NewMissionRoute() {
   const { project, agents } = useOutletContext<OfficeContext>();
   const navigate = useNavigate();
+  const refreshAgents = useBuildStore((s) => s.refreshAgents);
   useTitle(`New mission · ${project.name}`, 1);
   const close = () => navigate(`/projects/${project.id}`);
   return (
@@ -308,7 +311,7 @@ export function NewMissionRoute() {
           <SheetDescription>Give the team one goal and each agent its own instructions. Ace turns it into tasks; the team coordinates from there.</SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1">
-          <MissionBriefing projectId={project.id} agents={agents} onStarted={close} onCancel={close} />
+          <MissionBriefing projectId={project.id} agents={agents} onStarted={close} onCancel={close} onAgentsChanged={() => void refreshAgents()} />
         </div>
       </SheetContent>
     </Sheet>

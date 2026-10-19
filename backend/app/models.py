@@ -155,7 +155,8 @@ class Mission(SQLModel, table=True):
     # running | paused | wrapping_up (Ace writes the final summary) | completed | stopped
     status: str = "running"
     outcome: str | None = None  # success | budget | stalled | stopped | failed
-    briefs_json: str = "[]"  # [{agent_id, instructions}]
+    briefs_json: str = "[]"  # [{agent_id, instructions, attachments: [ids]}]
+    attachments_json: str = "[]"  # images attached to the goal (attachment ids)
     turn_budget: int = 60
     turns_used: int = 0
     approved: bool = False
@@ -176,5 +177,21 @@ class InboxMessage(SQLModel, table=True):
     # | notice (from the orchestrator) | wrapup (asks the lead for the final summary)
     kind: str = "message"
     text: str
+    attachments_json: str = "[]"  # attachment ids sent with the message
     created_at: datetime = Field(default_factory=utcnow)
     read_at: datetime | None = None
+
+
+class Attachment(SQLModel, table=True):
+    """An image attached to a prompt; the file is <project>/.aceternal/attachments/<id>.<ext>."""
+
+    id: str = Field(primary_key=True)
+    project_id: str = Field(foreign_key="project.id", index=True)
+    name: str  # original file name
+    media_type: str  # image/png | image/jpeg | image/webp | image/gif
+    ext: str
+    size: int
+    width: int
+    height: int
+    created_by: str = "manager"  # or an agent id
+    created_at: datetime = Field(default_factory=utcnow)

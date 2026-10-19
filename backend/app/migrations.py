@@ -16,6 +16,8 @@ ADDED_COLUMNS = [
     ("agent", "removed_at", "DATETIME"),
     ("task", "number", "INTEGER NOT NULL DEFAULT 0"),
     ("task", "mission_id", "VARCHAR"),
+    ("mission", "attachments_json", "VARCHAR NOT NULL DEFAULT '[]'"),
+    ("inboxmessage", "attachments_json", "VARCHAR NOT NULL DEFAULT '[]'"),
 ]
 
 

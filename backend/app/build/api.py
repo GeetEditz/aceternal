@@ -8,6 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
+from app.build import attachments as atts
+from app.build import vision
 from app.build.projects import ProjectError, create_project, open_project, remove_aceternal_dir
 from app.build.supervisor import AgentSupervisor
 from app.config import get_settings
@@ -146,19 +148,21 @@ class AgentView(BaseModel):
     turns: int
     cost_usd: float
     busy: bool = False
+    # Can the agent's model see images? None = unknown (Ollama not reachable).
+    vision: bool | None = True
 
 
-def _view(agent: Agent, supervisor: AgentSupervisor) -> AgentView:
-    return AgentView(**agent.model_dump(), busy=supervisor.is_busy(agent.id))
+def _view(agent: Agent, supervisor: AgentSupervisor, sees: bool | None = True) -> AgentView:
+    return AgentView(**agent.model_dump(), busy=supervisor.is_busy(agent.id), vision=sees)
 
 
 @router.get("/projects/{project_id}/agents", response_model=list[AgentView])
-def list_agents(project_id: str, session: Session = Depends(get_session),
+async def list_agents(project_id: str, session: Session = Depends(get_session),
                 supervisor: AgentSupervisor = Depends(get_supervisor)) -> list[AgentView]:
     _project_or_404(session, project_id)
     agents = session.exec(select(Agent).where(Agent.project_id == project_id, col(Agent.removed_at).is_(None))
                           .order_by(col(Agent.created_at))).all()
-    return [_view(a, supervisor) for a in agents]
+    return [_view(a, supervisor, await vision.can_see_images(a)) for a in agents]
 
 
 @router.post("/projects/{project_id}/agents", response_model=AgentView, status_code=201)
@@ -178,7 +182,7 @@ async def hire_agent(project_id: str, req: HireAgentRequest, session: Session = 
     session.commit()
     session.refresh(agent)
     await broadcaster.emit(project.run_id, "agent_hired", {"agent": agent.ref(), "engine": engine, "model": model})
-    return _view(agent, supervisor)
+    return _view(agent, supervisor, await vision.can_see_images(agent))
 
 
 @router.delete("/agents/{agent_id}")
@@ -198,7 +202,8 @@ async def fire_agent(agent_id: str, session: Session = Depends(get_session),
 
 
 class MessageRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=20000)
+    text: str = Field(default="", max_length=20000)
+    attachments: list[str] = Field(default=[], max_length=atts.MAX_PER_MESSAGE)
 
 
 @router.post("/agents/{agent_id}/messages", status_code=202)
@@ -207,8 +212,48 @@ async def message_agent(agent_id: str, req: MessageRequest, session: Session = D
     agent = session.get(Agent, agent_id)
     if agent is None or agent.removed_at is not None:
         raise HTTPException(404, "agent not found")
-    await supervisor.send(agent_id, req.text)
+    if not req.text.strip() and not req.attachments:
+        raise HTTPException(422, "write a message or attach an image")
+    try:
+        atts.resolve(session, agent.project_id, req.attachments)
+    except atts.AttachmentError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    # Never drop images silently: a model that can't see them is refused, with what to do.
+    if req.attachments and await vision.can_see_images(agent) is False:
+        raise HTTPException(409, {"code": "no_vision", "message": vision.warning(agent)})
+    await supervisor.send(agent_id, req.text, req.attachments)
     return {"queued": True}
+
+
+class UpdateAgentRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=40)
+    engine: Literal["claude", "ollama"] | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+@router.patch("/agents/{agent_id}", response_model=AgentView)
+async def update_agent(agent_id: str, req: UpdateAgentRequest, session: Session = Depends(get_session),
+                       supervisor: AgentSupervisor = Depends(get_supervisor)) -> AgentView:
+    """Rename an agent or move it to another engine/model (its session carries on)."""
+    agent = session.get(Agent, agent_id)
+    if agent is None or agent.removed_at is not None:
+        raise HTTPException(404, "agent not found")
+    if (req.engine or req.model) and supervisor.is_busy(agent_id):
+        raise HTTPException(409, f"{agent.name} is working; switch engines when the turn is over")
+    settings = get_settings()
+    if req.name:
+        agent.name = req.name.strip()
+    if req.engine and req.engine != agent.engine:
+        agent.engine = req.engine
+        saved = get_engine_setting()
+        default_ollama = saved.ollama_model if saved is not None and saved.ollama_model else settings.ollama_model
+        agent.model = req.model or (default_ollama if req.engine == "ollama" else settings.claude_model)
+    elif req.model:
+        agent.model = req.model
+    session.add(agent)
+    session.commit()
+    session.refresh(agent)
+    return _view(agent, supervisor, await vision.can_see_images(agent))
 
 
 @router.post("/agents/{agent_id}/stop")

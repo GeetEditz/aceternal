@@ -14,6 +14,7 @@ payloads, and the final `result` line becomes a `TurnResult`.
 """
 
 import asyncio
+import base64
 import json
 import os
 import shutil
@@ -36,6 +37,10 @@ BUILD_TOOLS: tuple[str, ...] = ("Read", "Edit", "Write", "Glob", "Grep", "Bash")
 H1_BUILD_TOOLS = BUILD_TOOLS
 
 MAX_RESULT_CHARS = 2000
+# Images go in as base64 content blocks on stdin (--input-format stream-json).
+# Claude Code caps piped stdin at 10 MB, so inline at most this much; images
+# beyond it are still listed by path in the prompt for the Read tool.
+MAX_INLINE_IMAGE_BYTES = 6 * 1024 * 1024
 # Claude Code retries failed API calls itself (up to ~10 times with growing
 # delays). Server errors (5xx) rarely recover, so stop after this many and
 # report the error; rate limits (429) are left to Claude Code's own backoff.
@@ -63,6 +68,8 @@ class TurnSpec:
     stream_partial: bool = False
     # How long a pending approval may keep an MCP call open (ms).
     mcp_tool_timeout_ms: int = 960_000
+    # Images to show the model this turn: (media type, file path).
+    images: Sequence[tuple[str, Path]] = ()
     timeout_s: float = 600
     ollama_base_url: str = "http://localhost:11434"
 
@@ -94,6 +101,7 @@ def build_command(spec: TurnSpec, claude_cmd: Sequence[str]) -> list[str]:
     """`claude_cmd` is the executable (normally just [path to claude])."""
     cmd = [
         *claude_cmd, "-p",
+        *(["--input-format", "stream-json"] if spec.images else []),
         "--output-format", "stream-json", "--verbose",
         "--model", spec.model,
         "--restricted",
@@ -116,6 +124,26 @@ def build_command(spec: TurnSpec, claude_cmd: Sequence[str]) -> list[str]:
     if spec.append_system_prompt:
         cmd += ["--append-system-prompt", spec.append_system_prompt]
     return cmd
+
+
+def stdin_payload(spec: TurnSpec) -> bytes:
+    """Plain prompt text, or (with images) one stream-json user message with image blocks."""
+    if not spec.images:
+        return spec.prompt.encode("utf-8")
+    content: list[dict[str, Any]] = [{"type": "text", "text": spec.prompt}]
+    budget = MAX_INLINE_IMAGE_BYTES
+    for media_type, path in spec.images:
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue  # gone since it was attached; the prompt still names it
+        if len(data) * 4 // 3 > budget:
+            continue
+        budget -= len(data) * 4 // 3
+        content.append({"type": "image", "source": {"type": "base64", "media_type": media_type,
+                                                    "data": base64.b64encode(data).decode("ascii")}})
+    msg = {"type": "user", "message": {"role": "user", "content": content}}
+    return (json.dumps(msg) + "\n").encode("utf-8")
 
 
 def build_env(spec: TurnSpec) -> dict[str, str]:
@@ -284,7 +312,7 @@ async def run_turn(
     def feed_stdin() -> None:
         assert proc.stdin is not None
         try:
-            proc.stdin.write(spec.prompt.encode("utf-8"))
+            proc.stdin.write(stdin_payload(spec))
             proc.stdin.close()
         except OSError:
             pass

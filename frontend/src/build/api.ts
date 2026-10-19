@@ -25,7 +25,16 @@ export interface Agent {
   turns: number;
   cost_usd: number;
   busy: boolean;
+  /** Can its model see images? null = unknown (Ollama not reachable). */
+  vision: boolean | null;
 }
+
+export interface UploadedAttachment extends AttachmentRef {
+  size: number;
+  url: string;
+}
+
+export const attachmentUrl = (id: string) => `/api/attachments/${id}`;
 
 export interface RunInfo {
   id: string;
@@ -40,7 +49,7 @@ export interface RunInfo {
 }
 
 export type { TaskView } from "@/types/events";
-import type { AgentRef, MissionProcess, MissionView, TaskStatus, TaskView } from "@/types/events";
+import type { AgentRef, AttachmentRef, MissionProcess, MissionView, TaskStatus, TaskView } from "@/types/events";
 
 /** A board card as the REST API returns it: the event's TaskView plus board extras. */
 export interface TaskRow extends TaskView {
@@ -91,20 +100,34 @@ export interface Health {
   engine: { engine: string; model: string; cli_found: boolean; logged_in: boolean | null; detail: string };
 }
 
+/** A failed API call: `message` is readable; `code` / `data` carry structured details (e.g. no_vision). */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly code: string | null = null, readonly data: Record<string, unknown> = {}) {
+    super(message);
+  }
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
-    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+    headers: init?.headers ?? (init?.body ? { "Content-Type": "application/json" } : undefined),
   });
   if (!res.ok) {
-    let detail = `${res.status} ${res.statusText}`;
+    let message = `${res.status} ${res.statusText}`;
+    let code: string | null = null;
+    let data: Record<string, unknown> = {};
     try {
       const body = (await res.json()) as { detail?: unknown };
-      if (typeof body.detail === "string") detail = body.detail;
+      if (typeof body.detail === "string") message = body.detail;
+      else if (body.detail && typeof body.detail === "object" && "message" in body.detail) {
+        data = body.detail as Record<string, unknown>;
+        message = String(data.message);
+        code = typeof data.code === "string" ? data.code : null;
+      }
     } catch {
       /* keep status text */
     }
-    throw new Error(detail);
+    throw new ApiError(message, res.status, code, data);
   }
   return (await res.json()) as T;
 }
@@ -124,16 +147,26 @@ export const api = {
   openProject: (path: string) => post<Project>("/api/projects/open", { path }),
   dirs: (path?: string) => request<DirListing>(`/api/fs/dirs${path ? `?path=${encodeURIComponent(path)}` : ""}`),
   agents: (projectId: string) => request<Agent[]>(`/api/projects/${projectId}/agents`),
-  hire: (projectId: string, name: string, role: BuildRole) =>
-    post<Agent>(`/api/projects/${projectId}/agents`, { name, role }),
-  message: (agentId: string, text: string) => post<{ queued: boolean }>(`/api/agents/${agentId}/messages`, { text }),
+  hire: (projectId: string, name: string, role: BuildRole, engine?: "claude" | "ollama", model?: string) =>
+    post<Agent>(`/api/projects/${projectId}/agents`, { name, role, engine, model }),
+  updateAgent: (agentId: string, body: Partial<{ name: string; engine: "claude" | "ollama"; model: string }>) =>
+    request<Agent>(`/api/agents/${agentId}`, { method: "PATCH", body: JSON.stringify(body) }),
+  message: (agentId: string, text: string, attachments: string[] = []) =>
+    post<{ queued: boolean }>(`/api/agents/${agentId}/messages`, { text, attachments }),
+  upload: (projectId: string, file: Blob, name: string) =>
+    request<UploadedAttachment>(`/api/projects/${projectId}/attachments`, {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": file.type || "application/octet-stream", "X-Filename": encodeURIComponent(name).slice(0, 200) },
+    }),
+  ollamaModels: () => request<{ status: "ok" | "missing" | "error"; models: { name: string; size: number | null }[] }>("/api/setup/ollama/models"),
   stop: (agentId: string) => post<{ stopped: boolean }>(`/api/agents/${agentId}/stop`),
   fire: (agentId: string) => request<{ removed: boolean }>(`/api/agents/${agentId}`, { method: "DELETE" }),
   tasks: (projectId: string) => request<TaskRow[]>(`/api/projects/${projectId}/tasks`),
   taskHistory: (taskId: string) => request<TaskHistoryItem[]>(`/api/tasks/${taskId}/history`),
   missions: (projectId: string) => request<Mission[]>(`/api/projects/${projectId}/missions`),
   missionDefaults: (projectId: string) => request<MissionDefaults>(`/api/projects/${projectId}/missions/defaults`),
-  startMission: (projectId: string, body: { goal: string; process: MissionProcess; briefs: { agent_id: string; instructions: string }[]; turn_budget?: number }) =>
+  startMission: (projectId: string, body: { goal: string; process: MissionProcess; briefs: { agent_id: string; instructions: string; attachments?: string[] }[]; turn_budget?: number; attachments?: string[]; text_only_ok?: boolean }) =>
     post<Mission>(`/api/projects/${projectId}/missions`, body),
   missionAction: (missionId: string, action: "pause" | "resume" | "stop") => post<Mission>(`/api/missions/${missionId}/${action}`),
   approvals: (projectId: string) => request<PendingApproval[]>(`/api/projects/${projectId}/approvals`),

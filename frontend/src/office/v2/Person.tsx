@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Html } from "@react-three/drei";
+import { Image as ImageIcon } from "lucide-react";
 import { useFrame } from "@react-three/fiber";
 import { Vector3, type Group } from "three";
 import { BUBBLE_MS, MOOD_MS, type OfficeAgent } from "../model";
@@ -335,6 +336,7 @@ export function Person({
               (bubbleVisible ? "opacity-100" : "opacity-0")
             }
           >
+            {agent.bubble?.image && <ImageIcon className="mr-1 inline size-3.5 -translate-y-px text-muted-foreground" aria-label="with an image" />}
             {agent.bubble?.text}
           </div>
           <div className="flex w-max items-center gap-1.5 rounded-full border bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground">

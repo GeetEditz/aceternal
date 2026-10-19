@@ -67,6 +67,10 @@ dependencies; agents coordinate through the team MCP server served by the backen
 the board, reviews, memory. At most 3 agents run at once. The mission ends when every task is done and the Reviewer
 approves (or the turn budget runs out); Ace then posts a final report.
 
+**Images:** paste, drop or attach screenshots and mockups in any message or mission brief; agents see them
+directly (image blocks via `--input-format stream-json`) and can forward them to each other. Agents on an Ollama
+model without vision get a clear warning instead of a silently dropped image.
+
 **Safety:** agents run with `--restricted --strict-mcp-config --tools Read,Edit,Write,Glob,Grep,Bash`: file tools
 confined to the project folder. Tests, linters, builds and read-only git run straight away
 (`backend/app/build/safety.py`); every other command waits for you (Approve / Deny / Always allow for this project);

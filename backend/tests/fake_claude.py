@@ -16,10 +16,20 @@ def out(obj: dict) -> None:
 
 def main() -> None:
     args = sys.argv[1:]
-    prompt = sys.stdin.read()
+    raw = sys.stdin.read()
+    images = 0
+    if "--input-format" in args:
+        content = json.loads(raw.splitlines()[0])["message"]["content"]
+        prompt = "\n".join(b["text"] for b in content if b["type"] == "text")
+        images = sum(b["type"] == "image" for b in content)
+    else:
+        prompt = raw
     resumed = "--resume" in args
     sid = args[args.index("--resume" if resumed else "--session-id") + 1]
 
+    # Keep what we were told, so tests can check the prompt text.
+    with open("last_prompt.txt", "w", encoding="utf-8") as f:
+        f.write(prompt)
     out({"type": "system", "subtype": "init", "session_id": sid, "model": "fake-model",
          "tools": ["Read", "Write"]})
     if "RETRY500" in prompt:
@@ -43,6 +53,8 @@ def main() -> None:
         {"type": "tool_result", "tool_use_id": "toolu_1", "content": "File created successfully"},
     ]}})
     reply = f"resumed={resumed} bash={'Bash' in ' '.join(args)} restricted={'--restricted' in args}"
+    if images:
+        reply += f" images={images}"
     out({"type": "assistant", "message": {"content": [{"type": "text", "text": reply}]}})
     out({"type": "result", "subtype": "success", "is_error": False, "result": reply, "session_id": sid,
          "total_cost_usd": 0.01, "num_turns": 2, "duration_ms": 42, "usage": {"output_tokens": 7}})

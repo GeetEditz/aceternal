@@ -26,13 +26,14 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from app.build import board, briefing
+from app.build import attachments as atts
+from app.build import board, briefing, vision
 from app.build.safety import allowed_tool_rules
 from app.claude_runner import Entry, TurnResult, TurnSpec, find_claude, run_turn
 from app.config import get_settings
 from app.db import get_engine
 from app.events import broadcaster
-from app.models import Agent, InboxMessage, Mission, Project, Task, utcnow
+from app.models import Agent, Attachment, InboxMessage, Mission, Project, Task, utcnow
 
 log = logging.getLogger(__name__)
 PROMPTS_DIR = Path(__file__).resolve().parents[1] / "agents" / "prompts" / "build"
@@ -123,27 +124,36 @@ class AgentSupervisor:
 
     # -- mail ---------------------------------------------------------------------
 
-    async def send(self, agent_id: str, text: str) -> None:
-        """A message from the manager (the agent dropdown / input bar)."""
+    async def send(self, agent_id: str, text: str, attachments: list[str] | None = None) -> None:
+        """A message from the manager (the agent dropdown / input bar), optionally with images."""
         agent, project = self._load(agent_id)
-        await self._emit(project, agent, {"kind": "user", "text": text, "data": {"source": "manager"}})
+        ids = list(attachments or [])
+        with Session(get_engine(), expire_on_commit=False) as session:
+            refs = [atts.ref(a) for a in atts.resolve(session, project.id, ids)]
+        data: dict[str, Any] = {"source": "manager"}
+        if refs:
+            data["attachments"] = refs
+        await self._emit(project, agent, {"kind": "user", "text": text, "data": data})
         with Session(get_engine(), expire_on_commit=False) as session:
             mission = briefing.active_mission(session, project.id)
-            self._post(session, project.id, agent_id, "manager", text, mission_id=mission.id if mission else None)
+            self._post(session, project.id, agent_id, "manager", text, mission_id=mission.id if mission else None,
+                       attachments=ids)
         self.wake(agent_id, 0)
 
     def deliver(self, session: Session, project_id: str, recipient_id: str, sender: str, text: str, *,
-                kind: str = "message", mission_id: str | None = None, wake: bool = True) -> None:
+                kind: str = "message", mission_id: str | None = None, wake: bool = True,
+                attachments: list[str] | None = None) -> None:
         """Put mail in an inbox (and wake the recipient after the usual short delay)."""
-        self._post(session, project_id, recipient_id, sender, text, kind=kind, mission_id=mission_id)
+        self._post(session, project_id, recipient_id, sender, text, kind=kind, mission_id=mission_id,
+                   attachments=attachments)
         if wake:
             self.wake(recipient_id)
 
     @staticmethod
     def _post(session: Session, project_id: str, recipient_id: str, sender: str, text: str, *,
-              kind: str = "message", mission_id: str | None = None) -> None:
+              kind: str = "message", mission_id: str | None = None, attachments: list[str] | None = None) -> None:
         session.add(InboxMessage(project_id=project_id, recipient_id=recipient_id, sender=sender, text=text,
-                                 kind=kind, mission_id=mission_id))
+                                 kind=kind, mission_id=mission_id, attachments_json=json.dumps(list(attachments or []))))
         session.commit()
 
     @staticmethod
@@ -253,6 +263,32 @@ class AgentSupervisor:
 
     # -- one turn -----------------------------------------------------------------------
 
+    @staticmethod
+    def _sender_name(session: Session, m: InboxMessage) -> str:
+        if m.sender in ("manager", "system"):
+            return "the manager" if m.sender == "manager" else "Aceternal"
+        sender = session.get(Agent, m.sender)
+        return sender.name if sender else m.sender
+
+    def _images(self, session: Session, agent: Agent, messages: list[InboxMessage],
+                can_see: bool | None) -> tuple[str, list[Attachment]]:
+        """The note listing this turn's images by path, and the images to show the model."""
+        listed: list[tuple[Attachment, str]] = []
+        for m in messages:
+            for i in json.loads(m.attachments_json or "[]"):
+                a = session.get(Attachment, i)
+                if a is not None and all(x.id != a.id for x, _ in listed):
+                    listed.append((a, self._sender_name(session, m)))
+        if not listed:
+            return "", []
+        lines = [f"- {atts.rel_path(a)} (\"{a.name}\", {a.width}x{a.height}, from {who})" for a, who in listed]
+        if can_see is False:
+            return ("\n\n" + f"{len(listed)} image(s) were attached, but your model cannot view images:\n"
+                    + "\n".join(lines) + "\nAsk the sender to describe what matters in text."), []
+        note = ("The user attached these images. They are included with this message; if you cannot see one, "
+                "view it with your Read tool before starting:\n" + "\n".join(lines))
+        return "\n\n" + note, [a for a, _ in listed]
+
     def _compose(self, session: Session, agent: Agent, messages: list[InboxMessage]) -> tuple[str, bool]:
         """The turn prompt, and whether it holds anything besides the manager's messages."""
         if all(m.sender == "manager" for m in messages):
@@ -282,6 +318,10 @@ class AgentSupervisor:
             project = session.get(Project, agent.project_id)
             assert project is not None
             prompt, from_team = self._compose(session, agent, messages)
+            can_see = await vision.can_see_images(agent)
+            note, images = self._images(session, agent, messages, can_see)
+            prompt += note
+            image_files = [(a.media_type, atts.file_of(project, a)) for a in images]
             team = team_of(session, project.id)
             mission = session.get(Mission, mission_id) if mission_id else None
             lead, approver = lead_of(team), approver_of(team)
@@ -299,7 +339,13 @@ class AgentSupervisor:
 
         for m in messages:
             if m.kind == "brief":
-                await self._emit(project, agent, {"kind": "user", "text": m.text, "data": {"source": "brief"}})
+                ids = json.loads(m.attachments_json or "[]")
+                with Session(get_engine(), expire_on_commit=False) as session:
+                    brief_refs = [atts.ref(a) for i in ids if (a := session.get(Attachment, i)) is not None]
+                data: dict[str, Any] = {"source": "brief"}
+                if brief_refs:
+                    data["attachments"] = brief_refs
+                await self._emit(project, agent, {"kind": "user", "text": m.text, "data": data})
         if from_team:
             await self._emit(project, agent, {"kind": "user", "text": prompt, "data": {"source": "mail"}})
 
@@ -331,6 +377,7 @@ class AgentSupervisor:
                     mcp_config=self.mcp_config(agent_id),
                     permission_prompt_tool="mcp__team__approval",
                     stream_partial=True,
+                    images=image_files,
                     timeout_s=settings.agent_turn_timeout_s,
                     ollama_base_url=settings.ollama_base_url,
                 )
@@ -462,7 +509,8 @@ class AgentSupervisor:
         project = session.get(Project, mission.project_id)
         assert project is not None
         agents = {a.id: a for a in session.exec(select(Agent).where(Agent.project_id == project.id)).all()}
-        await broadcaster.emit(project.run_id, event_type, {"mission": briefing.mission_view(mission, agents)})
+        await broadcaster.emit(project.run_id, event_type,
+                               {"mission": briefing.mission_view(mission, agents, session)})
 
     async def start_mission(self, mission: Mission) -> None:
         """Deliver every brief; the lead starts planning right away."""
@@ -474,13 +522,16 @@ class AgentSupervisor:
             lead = lead_of(team)
             await self._emit_mission(session, mission, "mission_started")
             self._gate(mission.id).set()
+            goal_images = json.loads(mission.attachments_json or "[]")
+            brief_images = {b["agent_id"]: b.get("attachments", []) for b in json.loads(mission.briefs_json)}
             for a in team:
                 if a.id not in briefs:
                     continue
                 is_lead = lead is not None and a.id == lead.id
                 text = briefing.brief_text(mission, a, team, briefs, is_lead=is_lead)
+                images = list(dict.fromkeys([*goal_images, *brief_images.get(a.id, [])]))
                 self.deliver(session, mission.project_id, a.id, "manager", text, kind="brief",
-                             mission_id=mission.id, wake=False)
+                             mission_id=mission.id, wake=False, attachments=images)
             if lead is not None:
                 self.wake(lead.id, 0)
 

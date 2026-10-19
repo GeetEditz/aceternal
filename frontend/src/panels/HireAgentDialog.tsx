@@ -38,18 +38,32 @@ export function HireAgentDialog({
   const [role, setRole] = useState<BuildRole>("ace");
   const [name, setName] = useState(DEFAULT_NAMES.ace);
   const [error, setError] = useState<string | null>(null);
+  // Engine per agent: Claude (the default) or a local Ollama model.
+  const [engine, setEngine] = useState<"claude" | "ollama">("claude");
+  const [model, setModel] = useState("");
+  const [ollama, setOllama] = useState<string[] | null>(null);
 
   useEffect(() => {
     if (open) {
       setRole("ace");
       setName(DEFAULT_NAMES.ace);
       setError(null);
+      setEngine("claude");
+      setModel("");
     }
   }, [open]);
+  useEffect(() => {
+    if (engine !== "ollama" || ollama) return;
+    void api.ollamaModels().then((r) => {
+      const names = r.models.map((m) => m.name);
+      setOllama(names);
+      setModel((m) => m || names[0] || "");
+    }).catch(() => setOllama([]));
+  }, [engine, ollama]);
 
   const submit = async () => {
     try {
-      onHired(await api.hire(projectId, name.trim(), role));
+      onHired(await api.hire(projectId, name.trim(), role, engine, engine === "ollama" ? model : undefined));
       onOpenChange(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -61,7 +75,7 @@ export function HireAgentDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Hire an agent</DialogTitle>
-          <DialogDescription>Each agent is its own long-lived Claude Code session in this project.</DialogDescription>
+          <DialogDescription>Each agent is its own long-lived Claude Code session in this project, on Claude or a local Ollama model.</DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-3"
@@ -97,9 +111,36 @@ export function HireAgentDialog({
             <Label htmlFor="ha-name">Name</Label>
             <Input id="ha-name" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1.5">
+              <Label>Engine</Label>
+              <Select value={engine} onValueChange={(v) => setEngine(v as "claude" | "ollama")}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="claude">Claude (Sonnet)</SelectItem>
+                  <SelectItem value="ollama">Ollama (local)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {engine === "ollama" && (
+              <div className="grid gap-1.5">
+                <Label>Model</Label>
+                {ollama && ollama.length === 0 ? (
+                  <p className="pt-2 text-xs text-muted-foreground">No Ollama models found. Download one in Settings.</p>
+                ) : (
+                  <Select value={model} onValueChange={setModel}>
+                    <SelectTrigger className="w-full"><SelectValue placeholder="Loading…" /></SelectTrigger>
+                    <SelectContent>
+                      {(ollama ?? []).map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+            )}
+          </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
-            <Button type="submit" disabled={!name.trim()}>
+            <Button type="submit" disabled={!name.trim() || (engine === "ollama" && !model)}>
               <UserPlus /> Hire
             </Button>
           </DialogFooter>

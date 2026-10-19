@@ -3,6 +3,8 @@ import { Check, ChevronRight, Flag, Pause, Play, ShieldAlert, Square, X } from "
 import { api, type Agent, type Mission, type MissionDefaults, type PendingApproval } from "@/build/api";
 import { roleLabel } from "@/build/format";
 import { roleColor } from "@/agentColors";
+import { AttachButton, DraftTray, ImageThumbs, useImageDraft } from "@/components/attachments";
+import { VisionWarning } from "./InputBar";
 import { Markdown } from "@/components/Markdown";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import type { AceternalEvent, MissionProcess, MissionView } from "@/types/events";
+import type { AceternalEvent, AgentRef, MissionProcess, MissionView } from "@/types/events";
 
 /** The project's mission that has not ended, from the event stream. */
 export function useActiveMission(events: AceternalEvent[]): MissionView | null {
@@ -49,19 +51,22 @@ const PROCESSES: { value: MissionProcess; label: string; hint: string }[] = [
  * Mission briefing: one shared goal, one instruction box per agent (pre-filled
  * from their role), the process model and a turn budget.
  */
-export function MissionBriefing({ projectId, agents, onStarted, onCancel }: {
+export function MissionBriefing({ projectId, agents, onStarted, onCancel, onAgentsChanged }: {
   projectId: string;
   agents: Agent[];
   onStarted: (m: Mission) => void;
   onCancel: () => void;
+  onAgentsChanged?: () => void;
 }) {
   const [defaults, setDefaults] = useState<MissionDefaults | null>(null);
   const [goal, setGoal] = useState("");
   const [process, setProcess] = useState<MissionProcess>("free");
   const [briefs, setBriefs] = useState<Record<string, string>>({});
+  const [briefImages, setBriefImages] = useState<Record<string, { ids: string[]; count: number; uploading: boolean }>>({});
   const [budget, setBudget] = useState(60);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const goalImages = useImageDraft(projectId);
 
   useEffect(() => {
     void api.missionDefaults(projectId).then((d) => {
@@ -71,7 +76,11 @@ export function MissionBriefing({ projectId, agents, onStarted, onCancel }: {
     });
   }, [projectId, agents.length]);
 
-  const start = async () => {
+  // Agents whose model can't see the images they would get (goal images go to everyone).
+  const blind = agents.filter((a) => a.vision === false && (goalImages.items.length > 0 || (briefImages[a.id]?.count ?? 0) > 0));
+  const uploading = goalImages.uploading || Object.values(briefImages).some((b) => b.uploading);
+
+  const start = async (textOnlyOk = false) => {
     setBusy(true);
     setError(null);
     try {
@@ -79,7 +88,9 @@ export function MissionBriefing({ projectId, agents, onStarted, onCancel }: {
         goal: goal.trim(),
         process,
         turn_budget: budget,
-        briefs: Object.entries(briefs).map(([agent_id, instructions]) => ({ agent_id, instructions })),
+        attachments: goalImages.ids,
+        text_only_ok: textOnlyOk,
+        briefs: Object.entries(briefs).map(([agent_id, instructions]) => ({ agent_id, instructions, attachments: briefImages[agent_id]?.ids ?? [] })),
       });
       onStarted(m);
     } catch (e) {
@@ -94,15 +105,22 @@ export function MissionBriefing({ projectId, agents, onStarted, onCancel }: {
     <div className="flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <Label htmlFor="mission-goal" className="text-sm font-medium">Mission goal</Label>
-        <p className="mb-1.5 text-xs text-muted-foreground">Shared by the whole team. Be concrete about what done looks like.</p>
-        <Textarea
-          id="mission-goal"
-          value={goal}
-          onChange={(e) => setGoal(e.target.value)}
-          rows={3}
-          placeholder="e.g. A small Express web app that greets a user by name, with tests and a README."
-          className="shadow-none"
-        />
+        <p className="mb-1.5 text-xs text-muted-foreground">Shared by the whole team. Be concrete about what done looks like. Attach mockups or screenshots if they help.</p>
+        <div className={cn("rounded-md", goalImages.dragging && "ring-2 ring-primary/40")} {...goalImages.dropProps}>
+          <Textarea
+            id="mission-goal"
+            value={goal}
+            onChange={(e) => setGoal(e.target.value)}
+            onPaste={goalImages.onPaste}
+            rows={3}
+            placeholder="e.g. A small Express web app that greets a user by name, with tests and a README."
+            className="shadow-none"
+          />
+          <div className="mt-1.5 flex items-start gap-2">
+            <AttachButton draft={goalImages} size="icon-sm" />
+            <DraftTray draft={goalImages} className="min-w-0 flex-1 pt-0.5" />
+          </div>
+        </div>
 
         <div className="mt-5 text-sm font-medium">Process model</div>
         <div className="mt-1.5 grid gap-2 sm:grid-cols-3">
@@ -131,20 +149,14 @@ export function MissionBriefing({ projectId, agents, onStarted, onCancel }: {
         )}
         <div className="flex flex-col gap-2.5">
           {defaults.briefs.map((b) => (
-            <div key={b.agent.id} className="rounded-lg border px-3 py-2.5">
-              <div className="mb-1.5 flex items-center gap-2">
-                <span className="size-2.5 rounded-full" style={{ backgroundColor: roleColor(b.agent.role) }} />
-                <span className="font-medium">{b.agent.name}</span>
-                <span className="text-xs text-muted-foreground">{roleLabel(b.agent.role)}</span>
-              </div>
-              <Textarea
-                aria-label={`Instructions for ${b.agent.name}`}
-                value={briefs[b.agent.id] ?? ""}
-                onChange={(e) => setBriefs({ ...briefs, [b.agent.id]: e.target.value })}
-                rows={2}
-                className="shadow-none"
-              />
-            </div>
+            <BriefBox
+              key={b.agent.id}
+              projectId={projectId}
+              agent={b.agent}
+              value={briefs[b.agent.id] ?? ""}
+              onChange={(v) => setBriefs((x) => ({ ...x, [b.agent.id]: v }))}
+              onImages={(ids, count, up) => setBriefImages((x) => ({ ...x, [b.agent.id]: { ids, count, uploading: up } }))}
+            />
           ))}
         </div>
 
@@ -154,14 +166,60 @@ export function MissionBriefing({ projectId, agents, onStarted, onCancel }: {
                  onChange={(e) => setBudget(Math.max(1, Number(e.target.value) || 1))} className="w-24 shadow-none" />
           <span className="text-xs text-muted-foreground">All agents' turns together. At the limit Ace writes the final report.</span>
         </div>
+        {blind.length > 0 && (
+          <div className="mt-4 flex flex-col gap-2">
+            {blind.map((a) => <VisionWarning key={a.id} agent={a} onSwitched={onAgentsChanged} />)}
+          </div>
+        )}
       </div>
       <div className="flex items-center gap-2 border-t px-5 py-3">
         {error && <span className="text-sm text-status-blocked">{error}</span>}
         <Button variant="ghost" className="ml-auto" onClick={onCancel}>Cancel</Button>
-        <Button disabled={busy || !goal.trim() || !defaults.has_lead} onClick={() => void start()}>
-          <Flag /> Start mission
-        </Button>
+        {blind.length > 0 ? (
+          <Button disabled={busy || uploading || !goal.trim() || !defaults.has_lead} onClick={() => void start(true)}
+                  title={`${blind.map((a) => a.name).join(", ")} get the text only (and are told images were attached)`}>
+            <Flag /> Start, text only for {blind.map((a) => a.name).join(", ")}
+          </Button>
+        ) : (
+          <Button disabled={busy || uploading || !goal.trim() || !defaults.has_lead} onClick={() => void start()}>
+            <Flag /> Start mission
+          </Button>
+        )}
       </div>
+    </div>
+  );
+}
+
+/** One agent's instruction box, with its own images. */
+function BriefBox({ projectId, agent, value, onChange, onImages }: {
+  projectId: string;
+  agent: AgentRef;
+  value: string;
+  onChange: (v: string) => void;
+  onImages: (ids: string[], count: number, uploading: boolean) => void;
+}) {
+  const draft = useImageDraft(projectId);
+  const key = `${draft.ids.join(",")}|${draft.items.length}|${draft.uploading}`;
+  useEffect(() => onImages(draft.ids, draft.items.length, draft.uploading),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [key]);
+  return (
+    <div className={cn("rounded-lg border px-3 py-2.5", draft.dragging && "ring-2 ring-primary/40")} {...draft.dropProps}>
+      <div className="mb-1.5 flex items-center gap-2">
+        <span className="size-2.5 rounded-full" style={{ backgroundColor: roleColor(agent.role) }} />
+        <span className="font-medium">{agent.name}</span>
+        <span className="text-xs text-muted-foreground">{roleLabel(agent.role)}</span>
+        <AttachButton draft={draft} size="icon-xs" className="ml-auto" />
+      </div>
+      <Textarea
+        aria-label={`Instructions for ${agent.name}`}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onPaste={draft.onPaste}
+        rows={2}
+        className="shadow-none"
+      />
+      <DraftTray draft={draft} className="mt-1.5" />
     </div>
   );
 }
@@ -242,13 +300,17 @@ export function MissionHistory({ projectId, events, onNew }: { projectId: string
               {expanded && (
                 <div className="border-t px-3 py-3">
                   <div className="text-xs text-muted-foreground">Goal</div>
-                  <p className="mb-3 whitespace-pre-wrap">{m.goal}</p>
+                  <p className="mb-2 whitespace-pre-wrap">{m.goal}</p>
+                  <ImageThumbs images={m.attachments} className="mb-3" />
                   <div className="mb-1 text-xs text-muted-foreground">Briefs</div>
                   <ul className="mb-3 flex flex-col gap-1.5">
                     {m.briefs.map((b) => (
                       <li key={b.agent.id} className="flex gap-2">
                         <span className="mt-1.5 size-2 shrink-0 rounded-full" style={{ backgroundColor: roleColor(b.agent.role) }} />
-                        <span><span className="font-medium">{b.agent.name}</span> <span className="text-muted-foreground">({roleLabel(b.agent.role)})</span>: {b.instructions}</span>
+                        <span className="min-w-0">
+                          <span className="font-medium">{b.agent.name}</span> <span className="text-muted-foreground">({roleLabel(b.agent.role)})</span>: {b.instructions}
+                          <ImageThumbs images={b.attachments} size="sm" className="mt-1" />
+                        </span>
                       </li>
                     ))}
                   </ul>

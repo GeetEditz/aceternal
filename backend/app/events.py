@@ -81,12 +81,23 @@ class AgentStatusPayload(_Model):
     status: AgentStatus
 
 
+class AttachmentRef(_Model):
+    """An image sent with a message; the file is served at /api/attachments/<id>."""
+
+    id: str
+    name: str
+    media_type: str
+    width: int
+    height: int
+
+
 class AgentMessagePayload(_Model):
     # `from` is a Python keyword, so the field is `from_` but serialised as "from".
     from_: AgentField = Field(alias="from")
     to: Recipient
     summary: str
     full_text: str
+    attachments: list[AttachmentRef] = []
 
 
 class PhaseChangedPayload(_Model):
@@ -263,6 +274,7 @@ MissionOutcome = Literal["success", "budget", "stalled", "stopped", "failed"]
 class MissionBrief(_Model):
     agent: AgentRef
     instructions: str
+    attachments: list[AttachmentRef] = []
 
 
 class MissionView(_Model):
@@ -277,6 +289,7 @@ class MissionView(_Model):
     turns_used: int
     turn_budget: int
     summary: str | None = None
+    attachments: list[AttachmentRef] = []  # images attached to the goal
 
 
 class MissionPayload(_Model):

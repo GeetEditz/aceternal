@@ -4,11 +4,12 @@ import { ArrowRight, Check, ChevronRight, CircleAlert, Flag, Megaphone, ShieldAl
 import type { PendingApproval } from "@/build/api";
 import { roleLabel } from "@/build/format";
 import { roleColor } from "@/agentColors";
+import { ImageThumbs } from "@/components/attachments";
 import { Markdown } from "@/components/Markdown";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Draft } from "@/store/runStore";
-import type { AceternalEvent, AgentRef, MissionView } from "@/types/events";
+import type { AceternalEvent, AgentRef, AttachmentRef, MissionView } from "@/types/events";
 import { ThinkingDots } from "./ThinkingDots";
 
 /**
@@ -21,10 +22,10 @@ import { ThinkingDots } from "./ThinkingDots";
 type To = AgentRef | "team" | "manager" | "stand-up" | null;
 type Tool = { tool: string; text: string };
 type Item =
-  | { key: string; at: string; kind: "manager"; to: AgentRef; text: string }
-  | { key: string; at: string; kind: "say"; from: AgentRef; to: To; text: string }
+  | { key: string; at: string; kind: "manager"; to: AgentRef; text: string; images?: AttachmentRef[] }
+  | { key: string; at: string; kind: "say"; from: AgentRef; to: To; text: string; images?: AttachmentRef[] }
   | { key: string; at: string; kind: "tools"; from: AgentRef; tools: Tool[] }
-  | { key: string; at: string; kind: "brief"; to: AgentRef; text: string }
+  | { key: string; at: string; kind: "brief"; to: AgentRef; text: string; images?: AttachmentRef[] }
   | { key: string; at: string; kind: "mission"; mission: MissionView; phase: "started" | "updated" | "completed" }
   | { key: string; at: string; kind: "approval"; agent: AgentRef; action: string; reason: string; decision: string | null }
   | { key: string; at: string; kind: "note"; text: string; tone?: "error" | "warn" | "good" };
@@ -67,10 +68,11 @@ export function feedItems(events: AceternalEvent[]): Item[] {
     switch (e.type) {
       case "session_entry": {
         const p = e.payload;
-        const source = (p.data as { source?: string } | null)?.source;
+        const data = (p.data ?? {}) as { source?: string; attachments?: AttachmentRef[] };
+        const source = data.source;
         if (p.kind === "user") {
-          if (source === "brief") push({ key, at, kind: "brief", to: p.agent, text: p.text });
-          else if (source !== "mail") push({ key, at, kind: "manager", to: p.agent, text: p.text });
+          if (source === "brief") push({ key, at, kind: "brief", to: p.agent, text: p.text, images: data.attachments });
+          else if (source !== "mail") push({ key, at, kind: "manager", to: p.agent, text: p.text, images: data.attachments });
         } else if (p.kind === "text") {
           push({ key, at, kind: "say", from: p.agent, to: null, text: p.text });
         } else if (p.kind === "tool_use" && p.tool && !SHOWN_AS_MESSAGE.has(p.tool)) {
@@ -86,7 +88,7 @@ export function feedItems(events: AceternalEvent[]): Item[] {
         break;
       }
       case "agent_message":
-        push({ key, at, kind: "say", from: e.payload.from, to: e.payload.to, text: e.payload.full_text || e.payload.summary });
+        push({ key, at, kind: "say", from: e.payload.from, to: e.payload.to, text: e.payload.full_text || e.payload.summary, images: e.payload.attachments });
         break;
       case "approval_request":
         push({ key, at, kind: "approval", agent: e.payload.agent, action: e.payload.action, reason: e.payload.reason, decision: null });
@@ -247,7 +249,8 @@ function FeedRow({
             <span className="tabular-nums">{time(item.at)}</span>
           </div>
           <div className="max-w-[92%] rounded-2xl rounded-tr-sm bg-foreground px-3 py-2 text-background">
-            <div className="whitespace-pre-wrap break-words">{item.text}</div>
+            {item.text && <div className="whitespace-pre-wrap break-words">{item.text}</div>}
+            <ImageThumbs images={item.images} className={cn("justify-end", item.text && "mt-1.5")} />
           </div>
         </motion.div>
       );
@@ -275,7 +278,8 @@ function FeedRow({
               </div>
             )}
             <div className={cn("break-words", to && "rounded-lg border px-2.5 py-1.5", toYou && "border-foreground/30 bg-surface")}>
-              <Markdown text={item.text} />
+              {item.text && <Markdown text={item.text} />}
+              <ImageThumbs images={item.images} className={cn(item.text && "mt-1.5")} />
             </div>
             {toYou && onReply && (
               <button onClick={() => onReply(item.from)} className="mt-1 text-xs font-medium text-primary hover:underline">
@@ -289,7 +293,7 @@ function FeedRow({
     case "tools":
       return <ToolBurst item={item} />;
     case "brief":
-      return <Collapsible title={<><Flag className="size-3" /> Mission brief → {item.to.name}</>} text={item.text} />;
+      return <Collapsible title={<><Flag className="size-3" /> Mission brief → {item.to.name}{item.images?.length ? ` · ${item.images.length} image${item.images.length > 1 ? "s" : ""}` : ""}</>} text={item.text} images={item.images} />;
     case "mission":
       return <MissionCard item={item} />;
     case "approval": {
@@ -376,7 +380,7 @@ function ToolBurst({ item }: { item: Extract<Item, { kind: "tools" }> }) {
   );
 }
 
-function Collapsible({ title, text }: { title: React.ReactNode; text: string }) {
+function Collapsible({ title, text, images }: { title: React.ReactNode; text: string; images?: AttachmentRef[] }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="mt-2.5">
@@ -384,7 +388,12 @@ function Collapsible({ title, text }: { title: React.ReactNode; text: string }) 
         <ChevronRight className={cn("size-3 transition-transform", open && "rotate-90")} />
         <span className="flex items-center gap-1">{title}</span>
       </button>
-      {open && <div className="mt-1 rounded-md border bg-surface px-2.5 py-2 text-xs whitespace-pre-wrap">{text}</div>}
+      {open && (
+        <div className="mt-1 rounded-md border bg-surface px-2.5 py-2 text-xs whitespace-pre-wrap">
+          {text}
+          <ImageThumbs images={images} size="sm" className="mt-2" />
+        </div>
+      )}
     </div>
   );
 }
@@ -404,6 +413,7 @@ function MissionCard({ item }: { item: Extract<Item, { kind: "mission" }> }) {
         <span className="ml-auto tabular-nums">{time(item.at)}</span>
       </div>
       <p className="mt-1 font-medium">{m.goal}</p>
+      <ImageThumbs images={m.attachments} size="sm" className="mt-1.5" />
       {done ? (
         <>
           {m.summary && (

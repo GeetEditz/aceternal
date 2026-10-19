@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SessionLine } from "@/build/session";
+import { ImageThumbs } from "@/components/attachments";
+import type { AttachmentRef } from "@/types/events";
 import { cn } from "@/lib/utils";
 
 /**
@@ -52,13 +54,17 @@ function Fold({ text, lines = 6, className }: { text: string; lines?: number; cl
 function Line({ line, color }: { line: SessionLine; color: string }) {
   const time = new Date(line.timestamp.endsWith("Z") ? line.timestamp : line.timestamp + "Z").toLocaleTimeString();
   switch (line.kind) {
-    case "user":
+    case "user": {
+      const data = (line.data ?? {}) as { source?: string; attachments?: AttachmentRef[] };
+      const who = data.source === "brief" ? "mission brief" : data.source === "mail" ? "team mail" : "manager";
       return (
         <div className="mt-5 border-l border-foreground pl-3">
-          <div className="font-medium">manager › <span className="font-normal text-muted-foreground">{time}</span></div>
+          <div className="font-medium">{who} › <span className="font-normal text-muted-foreground">{time}</span></div>
           <Fold text={line.text} lines={12} />
+          <ImageThumbs images={data.attachments} size="sm" className="mt-1.5 font-sans" />
         </div>
       );
+    }
     case "turn_started":
       return <div className="mt-2 text-muted-foreground">┌ turn started · {line.text}</div>;
     case "system":
