@@ -418,7 +418,7 @@ class AgentSupervisor:
                     permission_prompt_tool="mcp__team__approval",
                     stream_partial=True,
                     images=image_files,
-                    timeout_s=settings.agent_turn_timeout_s,
+                    timeout_s=settings.ollama_turn_timeout_s if agent.engine == "ollama" else settings.agent_turn_timeout_s,
                     ollama_base_url=settings.ollama_base_url,
                 )
                 started = False
@@ -593,7 +593,7 @@ class AgentSupervisor:
                         done_ref = board.ref(task) if task is not None else "a dependency"
                         self.deliver(session, mission.project_id, other.assignee_id, "system",
                                      f"{board.ref(other)} \"{other.title}\" is unblocked ({done_ref} is done) "
-                                     f"and assigned to you. Start it now.",
+                                     f"and assigned to you. Start it now." + self.where_work_is(session, [task] if task else []),
                                      kind="notice", mission_id=mission.id)
                 tasks = self._mission_tasks(session, mission)
                 if tasks and all(t.status == "done" for t in tasks) and not mission.approved:
@@ -602,7 +602,8 @@ class AgentSupervisor:
                         self.deliver(session, mission.project_id, approver.id, "system",
                                      "Every task of the mission is done. Review the work against the goal, then "
                                      "call submit_review(verdict=\"approve\") or submit_review(verdict=\"changes\", "
-                                     "note=what must change).", kind="notice", mission_id=mission.id)
+                                     "note=what must change)." + self.where_work_is(session, tasks),
+                                     kind="notice", mission_id=mission.id)
 
     # -- git: a branch per task, merges into main (Section 14.6) ---------------------------------
 
@@ -624,11 +625,32 @@ class AgentSupervisor:
                                  f"You are on branch {branch} for {board.ref(task)}, but Aceternal " + "; ".join(notes)
                                  + ". Merge it yourself (git merge <branch>) or ask its author.", kind="notice",
                                  mission_id=task.mission_id, wake=False)
-            elif change.new_status == "done" and task.branch:
+            elif change.new_status == "done":
+                # Straight from To do to Done (no task branch yet): commit on the branch it is on, and remember it.
+                if not task.branch:
+                    task.branch = gitflow.current_branch(root, agent.workdir) or None
+                    session.add(task)
+                    session.commit()
                 gitflow.finish_task(root, agent.workdir, agent.name, board.ref(task), task.title)
         except gitflow.GitError as exc:
             self.deliver(session, project.id, agent.id, "system", f"Git problem on {board.ref(task)}: {exc}",
                          kind="notice", mission_id=task.mission_id, wake=False)
+
+    @staticmethod
+    def where_work_is(session: Session, tasks: list[Task]) -> str:
+        """For reviewers and teammates: where finished work lives before it is merged into main."""
+        lines = []
+        for t in tasks:
+            author = session.get(Agent, t.assignee_id) if t.assignee_id else None
+            project = session.get(Project, t.project_id)
+            if not t.branch or author is None or not author.workdir or project is None:
+                continue
+            folder = Path(project.path) / author.workdir
+            lines.append(f"- {board.ref(t)} ({author.name}): branch {t.branch}, files in {folder}")
+        if not lines:
+            return ""
+        return ("\nThe work is not on main yet (it is merged after the final review). It is here:\n" + "\n".join(lines)
+                + "\nRead the files there, or compare with `git diff main...<branch>` / `git show <branch>:<file>`.")
 
     async def merge_mission(self, mission_id: str) -> list[gitflow.MergeResult]:
         """Merge every finished task branch into main, in task order. Conflicts reopen the task."""

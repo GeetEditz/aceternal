@@ -254,7 +254,8 @@ async def request_review(t: "TeamTools", c: Caller, args: dict[str, Any]) -> str
     if reviewer is None or reviewer.id == c.agent.id:
         raise ToolError("there is no other reviewer on the team; review it yourself")
     note = str(args.get("note") or "").strip()
-    text = f"Please review {board.ref(task)} \"{task.title}\"." + (f" {note}" if note else "")
+    text = (f"Please review {board.ref(task)} \"{task.title}\"." + (f" {note}" if note else "")
+            + t.supervisor.where_work_is(c.session, [task]))
     c.session.add(TaskLog(task_id=task.id, actor=c.agent.id, action="review_requested",
                           detail=f"review requested from {reviewer.name}"))
     c.session.commit()

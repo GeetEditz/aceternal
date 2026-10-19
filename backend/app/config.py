@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     max_sprints: int = 4
     max_llm_calls_per_run: int = 60
     agent_turn_timeout_s: int = 600
+    # Local models are much slower: a single Ollama turn may take this long.
+    ollama_turn_timeout_s: int = 1800
     tool_timeout_s: int = 120
 
     # --- Build Mode (Section 14) ---

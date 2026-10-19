@@ -181,3 +181,39 @@ def test_a_conflict_goes_back_to_its_author(team_client: TestClient) -> None:
     # Not approved: it keeps running (or, as here where Bob never fixes it, ends as stalled), never "success".
     assert mission["outcome"] != "success"
     assert (Path(project["path"]) / "config.txt").read_text() == "A\n"
+
+
+def test_straight_to_done_is_committed_and_the_reviewer_is_told_where(team_client: TestClient) -> None:
+    seen: dict[str, Any] = {}
+
+    async def ace(turn: Turn) -> str:
+        if "MISSION BRIEF" in turn.prompt:
+            await turn.call("create_task", title="Write calc", assignee="Dev")
+            await turn.call("create_task", title="Review calc", assignee="Rhea", depends_on=["T1"])
+        return "ok"
+
+    async def dev(turn: Turn) -> str:
+        if "T1" not in turn.prompt:
+            return "nothing"
+        (_worktree(turn.agent) / "calc.py").write_bytes(b"def add(a, b):\n    return a + b\n")
+        await turn.call("update_task", id="T1", status="done")  # never moved to doing: no task branch made
+        return "done"
+
+    async def rhea(turn: Turn) -> str:
+        seen.setdefault("prompt", turn.prompt)
+        return "ok"
+
+    use(team_client, Scripted({"Ace": ace, "Dev": dev, "Rhea": rhea}))
+    project, agents = setup_team(team_client, ("Ace", "ace"), ("Dev", "developer"), ("Rhea", "reviewer"))
+    start(team_client, project)
+    from tests.test_missions import wait_until
+
+    wait_until(lambda: "prompt" in seen, timeout=20)
+    t1 = next(t for t in team_client.get(f"/api/projects/{project['id']}/tasks").json() if t["number"] == 1)
+    root = Path(project["path"])
+    branch = sh(root / agents["Dev"]["workdir"], "branch", "--show-current").strip()
+    assert "T1: Write calc" in sh(root / agents["Dev"]["workdir"], "log", "-1", "--format=%s")  # committed
+    assert sh(root / agents["Dev"]["workdir"], "status", "--porcelain").strip() == ""
+    # The reviewer is told where the work is before it reaches main.
+    assert f"branch {branch}" in seen["prompt"] and "dev-" in seen["prompt"] and "git diff main...<branch>" in seen["prompt"]
+    assert t1["status"] == "done"

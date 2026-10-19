@@ -131,6 +131,10 @@ def finish_task(root: Path, workdir: str, agent_name: str, ref: str, title: str)
     return _commit_all(root / workdir, f"{ref}: {title}", agent_name)
 
 
+def current_branch(root: Path, workdir: str) -> str:
+    return git(root / workdir, "branch", "--show-current").stdout.strip()
+
+
 def conflicted(cwd: Path) -> list[str]:
     out = git(cwd, "diff", "--name-only", "--diff-filter=U", check=False).stdout
     return [line for line in out.splitlines() if line.strip()]
