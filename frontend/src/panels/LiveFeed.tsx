@@ -314,12 +314,16 @@ function FeedRow({
               <Button size="xs" variant="outline" onClick={() => onDecide(open.id, "denied")}><X /> Deny</Button>
               <Button size="xs" variant="ghost" onClick={() => onDecide(open.id, "always")}>Always allow here</Button>
             </div>
-          ) : (
+          ) : item.decision ? (
             <div className="mt-1.5 flex items-center gap-1 text-xs text-muted-foreground">
               {item.decision === "approved" || item.decision === "always" ? <ShieldCheck className="size-3.5 text-status-done" /> : <X className="size-3.5 text-status-blocked" />}
-              {item.decision === "always" ? "Approved (always for this project)" : item.decision === "approved" ? "Approved" : item.decision === "timeout" ? "No answer in time: not run" : item.decision === "denied" ? "Denied" : "Waiting…"}
+              {item.decision === "always" ? "Approved (always for this project)" : item.decision === "approved" ? "Approved" : item.decision === "timeout" ? "No answer in time: not run" : "Denied"}
             </div>
-          )}
+          ) : onDecide ? (
+            <div className="mt-1.5 flex items-center gap-1 text-xs text-muted-foreground">
+              <ShieldAlert className="size-3.5" /> Waiting for an answer…
+            </div>
+          ) : null}
         </motion.div>
       );
     }

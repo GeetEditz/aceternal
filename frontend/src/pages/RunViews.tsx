@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { RotateCcw } from "lucide-react";
+import { Play, RotateCcw, Swords } from "lucide-react";
 import { api, type RunInfo } from "@/build/api";
 import { useTitle } from "@/app/useTitle";
 import { Button } from "@/components/ui/button";
 import { OfficeCanvas } from "@/office/OfficeCanvas";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { LiveFeed } from "@/panels/LiveFeed";
+import { MetricsHud } from "@/panels/MetricsHud";
 import { useRunStore } from "@/store/runStore";
 import { connectRunStream } from "@/ws/client";
 import { SpeedPicker, useRunsOfRace } from "./Pages";
@@ -31,6 +33,10 @@ export function RunOffice() {
   const [run, setRun] = useState<RunInfo | null>(null);
   const [missing, setMissing] = useState(false);
   const [speed, setSpeed] = useState(2);
+  const [mode, setMode] = useState<"waterfall" | "agile">("agile");
+  useEffect(() => {
+    if (run?.mode === "waterfall" || run?.mode === "agile") setMode(run.mode);
+  }, [run?.mode]);
   const streams = useRunStreams(useMemo(() => [runId], [runId]));
   const events = streams[runId]?.events ?? [];
   const finished = events[events.length - 1]?.type === "run_completed";
@@ -63,7 +69,22 @@ export function RunOffice() {
             {run?.kind}{run?.replay_of ? ` of ${run.replay_of}` : ""} · {finished ? "completed" : run?.status}
           </span>
           <div className="ml-auto flex items-center gap-2">
+            <Select value={mode} onValueChange={(v) => setMode(v as "waterfall" | "agile")}>
+              <SelectTrigger className="w-32 shadow-none" aria-label="Process model"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="waterfall">Waterfall</SelectItem>
+                <SelectItem value="agile">Agile</SelectItem>
+              </SelectContent>
+            </Select>
             <SpeedPicker value={speed} onChange={setSpeed} />
+            <Button size="sm" onClick={() => void api.fakeRun(mode, speed).then((r) => navigate(`/runs/${r.id}`))}
+                    title="Scripted run of the chosen process (real Experiment agents arrive in later milestones)">
+              <Play /> Run simulation
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => void api.fakeRace(speed).then((r) => navigate(`/race/${r.race_id}`))}
+                    title="Waterfall and Agile side by side">
+              <Swords /> Race
+            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -77,6 +98,7 @@ export function RunOffice() {
         <div className="relative min-h-0 flex-1">
           <OfficeCanvas runId={runId} selectedId={null} onSelect={() => undefined} />
         </div>
+        <MetricsHud events={events} mode={run?.mode ?? null} />
       </div>
       <aside className="hidden w-80 shrink-0 flex-col border-l lg:flex">
         <div className="flex h-10 shrink-0 items-center border-b px-4 text-xs font-medium text-muted-foreground">Live Feed</div>
@@ -110,20 +132,16 @@ export function RacePage() {
     <div className="grid min-h-0 flex-1 grid-rows-2 md:grid-cols-2 md:grid-rows-1">
       {(runs ?? []).map((r) => {
         const events = streams[r.id]?.events ?? [];
-        const metrics = [...events].reverse().find((e) => e.type === "metrics_update" || e.type === "run_completed");
-        const m = metrics && (metrics.type === "metrics_update" || metrics.type === "run_completed") ? metrics.payload.metrics : null;
         return (
           <div key={r.id} className="flex min-h-0 flex-col border-r last:border-r-0">
             <div className="flex h-10 shrink-0 items-center gap-3 border-b px-4 text-xs">
               <Link to={`/runs/${r.id}`} className="text-sm font-medium capitalize hover:underline">{r.mode}</Link>
-              <span className="text-muted-foreground">tests {m?.tests_passed ?? "–"}/{m?.tests_failed ?? "–"}</span>
-              <span className="text-muted-foreground">bugs {m?.bugs_open ?? "–"}</span>
-              <span className="text-muted-foreground">fix rounds {m?.fix_rounds ?? "–"}</span>
-              <span className="text-muted-foreground">LLM calls {m?.llm_calls ?? "–"}</span>
+              <span className="text-muted-foreground">{r.mode === "waterfall" ? "The Tower" : "The Open Studio"}</span>
             </div>
             <div className="relative min-h-0 flex-1">
               <OfficeCanvas runId={r.id} selectedId={null} onSelect={() => undefined} />
             </div>
+            <MetricsHud events={events} mode={r.mode} compact />
           </div>
         );
       })}
