@@ -16,6 +16,8 @@ import { InputBar } from "@/panels/InputBar";
 import { LiveFeed } from "@/panels/LiveFeed";
 import { ApprovalDialog, MissionBar, MissionBriefing, MissionHistory, useActiveMission, usePendingApprovals } from "@/panels/Missions";
 import { RemoveProjectDialog } from "@/panels/RemoveProjectDialog";
+import { CodeView } from "@/panels/CodeView";
+import { PreviewBar } from "@/panels/PreviewBar";
 import { TaskBoardPanel } from "@/panels/TaskBoardPanel";
 import { TeamStrip } from "@/panels/TeamStrip";
 import { useBuildStore } from "@/store/buildStore";
@@ -128,6 +130,7 @@ export function ProjectOffice() {
           </Button>
         </div>
         {mission && <MissionBar mission={mission} tasks={missionTasks} onOpen={() => navigate(`/projects/${project.id}/missions`)} />}
+        <PreviewBar projectId={project.id} events={events} />
         <div className="relative min-h-0 flex-1">
           <OfficeCanvas
             runId={runId}
@@ -319,16 +322,22 @@ export function NewMissionRoute() {
   );
 }
 
-/** /projects/:projectId/code (file tree and per-agent diffs arrive with H4). */
+/** /projects/:projectId/code: files, each agent's branch, diffs per branch and per commit. */
 export function CodeRoute() {
-  const { project } = useOutletContext<OfficeContext>();
+  const { project, events } = useOutletContext<OfficeContext>();
   const navigate = useNavigate();
   useTitle(`Code · ${project.name}`, 1);
   return (
-    <PlaceholderSheet
-      title="Code view"
-      body="File tree, each agent's branch and diffs per commit. Arrives with milestone H4 (git worktrees)."
-      onClose={() => navigate(`/projects/${project.id}`)}
-    />
+    <Sheet open onOpenChange={(open) => !open && navigate(`/projects/${project.id}`)}>
+      <SheetContent className="w-full gap-0 p-0 data-[side=right]:sm:max-w-[min(1320px,96vw)]">
+        <SheetHeader className="border-b px-5 py-4">
+          <SheetTitle>Code</SheetTitle>
+          <SheetDescription>Every branch, its files and its changes. Agents work on their own branches; finished work is merged into main after the final review.</SheetDescription>
+        </SheetHeader>
+        <div className="min-h-0 flex-1">
+          <CodeView projectId={project.id} events={events} />
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }

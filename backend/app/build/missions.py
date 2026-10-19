@@ -155,6 +155,27 @@ async def stop_mission(mission_id: str, session: Session = Depends(get_session),
     return _view(session, mission)
 
 
+# --- previews ------------------------------------------------------------------------
+
+
+@router.get("/projects/{project_id}/previews")
+def list_previews(project_id: str, supervisor: AgentSupervisor = Depends(get_supervisor)) -> list[dict[str, Any]]:
+    return [p.view() for p in supervisor.previews.for_project(project_id) if p.status in ("starting", "ready")]
+
+
+@router.get("/previews/{preview_id}/log")
+def preview_log(preview_id: str, supervisor: AgentSupervisor = Depends(get_supervisor)) -> dict[str, Any]:
+    p = supervisor.previews.previews.get(preview_id)
+    if p is None:
+        raise HTTPException(404, "no such preview")
+    return {**p.view(), "log": p.log[-120:]}
+
+
+@router.post("/previews/{preview_id}/stop")
+async def stop_preview(preview_id: str, supervisor: AgentSupervisor = Depends(get_supervisor)) -> dict[str, bool]:
+    return {"stopped": await supervisor.previews.stop(preview_id)}
+
+
 # --- approvals -----------------------------------------------------------------------
 
 

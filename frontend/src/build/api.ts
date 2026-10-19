@@ -40,6 +40,28 @@ export interface UploadedAttachment extends AttachmentRef {
 
 export const attachmentUrl = (id: string) => `/api/attachments/${id}`;
 
+export interface CodeBranch {
+  name: string;
+  head: string;
+  date: string;
+  subject: string;
+  agent: AgentRef | null;
+  task: { id: string; ref: string; title: string } | null;
+  ahead: number;
+  behind: number;
+  main: boolean;
+}
+export interface CodeCommit { sha: string; short: string; author: string; date: string; subject: string; files: number; additions: number; deletions: number }
+export interface DiffFile { path: string; old_path: string; status: "added" | "deleted" | "modified" | "renamed"; additions: number; deletions: number; binary: boolean; patch: string }
+export interface PreviewInfo { id: string; agent: AgentRef; command: string; port: number | null; url: string | null; status: "starting" | "ready" | "stopped" | "failed"; started_at: number }
+
+const qs = (params: Record<string, string | undefined | null>) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
+  const s = q.toString();
+  return s ? `?${s}` : "";
+};
+
 export interface RunInfo {
   id: string;
   task: string;
@@ -166,6 +188,15 @@ export const api = {
   ollamaModels: () => request<{ status: "ok" | "missing" | "error"; models: { name: string; size: number | null }[] }>("/api/setup/ollama/models"),
   stop: (agentId: string) => post<{ stopped: boolean }>(`/api/agents/${agentId}/stop`),
   resume: (agentId: string) => post<{ resumed: boolean }>(`/api/agents/${agentId}/resume`),
+  codeBranches: (projectId: string) => request<{ git: boolean; main: string | null; branches: CodeBranch[] }>(`/api/projects/${projectId}/code/branches`),
+  codeTree: (projectId: string, ref?: string | null) => request<{ ref: string | null; files: string[] }>(`/api/projects/${projectId}/code/tree${qs({ ref })}`),
+  codeFile: (projectId: string, path: string, ref?: string | null) =>
+    request<{ path: string; binary: boolean; text: string; truncated: boolean; size: number }>(`/api/projects/${projectId}/code/file${qs({ path, ref })}`),
+  codeCommits: (projectId: string, ref?: string | null) => request<CodeCommit[]>(`/api/projects/${projectId}/code/commits${qs({ ref })}`),
+  codeDiff: (projectId: string, opts: { ref?: string | null; commit?: string | null }) =>
+    request<{ title: string; files: DiffFile[]; truncated: boolean }>(`/api/projects/${projectId}/code/diff${qs(opts)}`),
+  previews: (projectId: string) => request<PreviewInfo[]>(`/api/projects/${projectId}/previews`),
+  stopPreview: (previewId: string) => post<{ stopped: boolean }>(`/api/previews/${previewId}/stop`),
   fire: (agentId: string) => request<{ removed: boolean }>(`/api/agents/${agentId}`, { method: "DELETE" }),
   tasks: (projectId: string) => request<TaskRow[]>(`/api/projects/${projectId}/tasks`),
   taskHistory: (taskId: string) => request<TaskHistoryItem[]>(`/api/tasks/${taskId}/history`),

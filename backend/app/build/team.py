@@ -340,6 +340,38 @@ async def recall(t: "TeamTools", c: Caller, args: dict[str, Any]) -> str:
     return "\n".join(found[-40:]) or "Nothing remembered yet" + (f" about {query!r}." if query else ".")
 
 
+async def start_preview(t: "TeamTools", c: Caller, args: dict[str, Any]) -> str:
+    """Ask the manager to run a dev server; Aceternal runs it so it outlives this turn."""
+    command = str(args.get("command", "")).strip()
+    if not command:
+        raise ToolError("command is empty, e.g. \"npm run dev -- --port 5180\"")
+    port = args.get("port")
+    try:
+        port = int(port) if port not in (None, "") else None
+    except (TypeError, ValueError) as exc:
+        raise ToolError("port must be a number") from exc
+    if port is not None and not 1024 <= port <= 65535:
+        raise ToolError("port must be between 1024 and 65535")
+    decision = await t.supervisor.approvals.request(c.agent.id, "Preview", {
+        "command": command, "description": f"Start a dev server for the preview{f' on port {port}' if port else ''}"})
+    if decision.get("behavior") != "allow":
+        raise ToolError(str(decision.get("message") or "the manager did not allow this preview"))
+    root = Path(c.project.path)
+    cwd = root / c.agent.workdir if c.agent.workdir else root
+    p = await t.supervisor.previews.start(project_id=c.project.id, run_id=c.project.run_id, agent=c.agent.ref(),
+                                          command=command, cwd=cwd, port=port)
+    if p.status == "failed":
+        raise ToolError(f"could not start it: {' '.join(p.log[-3:])}")
+    return (f"Starting `{command}`{f' on port {port}' if port else ''}. When it answers, the manager gets an "
+            "\"Open preview\" button. It keeps running after your turn; call stop_preview to stop it.")
+
+
+async def stop_preview(t: "TeamTools", c: Caller, args: dict[str, Any]) -> str:
+    stopped = [p for p in t.supervisor.previews.for_project(c.project.id)
+               if p.agent["id"] == c.agent.id and await t.supervisor.previews.stop(p.id, f"stopped by {c.agent.name}")]
+    return "Stopped your preview." if stopped else "You have no preview running."
+
+
 async def approval(t: "TeamTools", c: Caller, args: dict[str, Any]) -> str:
     """Claude Code's --permission-prompt-tool: the manager decides (see approvals.py)."""
     import json
@@ -394,6 +426,13 @@ TOOLS: list[Tool] = [
           "required": ["note"]}, remember),
     Tool("recall", "Search your memory and the project memory (empty query = everything).",
          {"type": "object", "properties": {"query": _str(desc="words to look for")}}, recall),
+    Tool("start_preview", "Start a dev server so the manager can try the app (needs their approval). Aceternal runs "
+         "it in your folder and keeps it running after your turn; give the port it listens on.",
+         {"type": "object", "properties": {"command": _str(desc="e.g. npm run dev -- --port 5180, python -m http.server 8080"),
+                                           "port": {"type": "integer", "description": "the port the server listens on"}},
+          "required": ["command"]}, start_preview),
+    Tool("stop_preview", "Stop the dev server you started with start_preview.", {"type": "object", "properties": {}},
+         stop_preview),
     Tool("approval", "Internal: Claude Code uses this to ask the manager for permission. Do not call it yourself.",
          {"type": "object", "properties": {"tool_name": {"type": "string"}, "input": {"type": "object"},
                                            "tool_use_id": {"type": "string"}}, "required": ["tool_name", "input"]},

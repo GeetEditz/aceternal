@@ -96,6 +96,8 @@ export interface OfficeState {
   bugs: Record<string, Bug>;
   /** The Reviewer's stamp. */
   verdict: { verdict: "approve" | "reject"; at: number } | null;
+  /** Live previews (dev servers) by agent id: their URL. */
+  previews: Record<string, string>;
 }
 
 export const BUBBLE_MS = 4500;
@@ -125,7 +127,7 @@ function settle(a: OfficeAgent): void {
 }
 
 export const emptyOffice = (): OfficeState => ({
-  mode: null, phase: null, agents: {}, outcome: null, board: {}, clock: null, docs: [], bugs: {}, verdict: null,
+  mode: null, phase: null, agents: {}, outcome: null, board: {}, clock: null, docs: [], bugs: {}, verdict: null, previews: {},
 });
 /** At most this many documents are in the air at once (20x replays stay calm). */
 export const MAX_DOCS = 4;
@@ -261,6 +263,15 @@ export function applyEvent(prev: OfficeState, e: AceternalEvent, live: boolean, 
     }
     case "tool_result": {
       settle(touch(e.payload.agent));
+      break;
+    }
+    case "preview_ready":
+      state.previews = { ...state.previews, [e.payload.agent.id]: e.payload.url };
+      break;
+    case "preview_stopped": {
+      const previews = { ...state.previews };
+      delete previews[e.payload.agent.id];
+      state.previews = previews;
       break;
     }
     case "circuit_breaker": {

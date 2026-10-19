@@ -53,7 +53,7 @@ def default_instructions(role: str) -> str:
 
 def team_rules(agent: Agent, *, is_lead: bool, is_approver: bool) -> str:
     tools = ["send_message", "read_inbox", "list_tasks", "update_task", "request_review", "ask_manager",
-             "remember", "recall"]
+             "remember", "recall", "start_preview", "stop_preview"]
     if is_lead:
         tools.insert(2, "create_task")
     if is_approver:

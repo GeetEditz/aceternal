@@ -235,6 +235,18 @@ export interface MissionPayload {
   mission: MissionView;
 }
 
+export interface PreviewReadyPayload {
+  agent: AgentRef;
+  url: string;
+  command: string;
+}
+
+export interface PreviewStoppedPayload {
+  agent: AgentRef;
+  url: string;
+  reason: string;
+}
+
 export interface MergeCompletedPayload {
   task_id: string;
   ref: string;
@@ -301,6 +313,8 @@ export interface EventPayloadMap {
   approval_resolved: ApprovalResolvedPayload;
   circuit_breaker: CircuitBreakerPayload;
   merge_completed: MergeCompletedPayload;
+  preview_ready: PreviewReadyPayload;
+  preview_stopped: PreviewStoppedPayload;
 }
 
 /**

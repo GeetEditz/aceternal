@@ -211,6 +211,43 @@ function SprintClock() {
   );
 }
 
+/** The Preview station: a kiosk that lights up while a preview runs; click it to open the preview. */
+function PreviewStation() {
+  const p = palette2();
+  const previews = useOffice((s) => s.office.previews);
+  const url = Object.values(previews)[0] ?? null;
+  const screen = useRef<MeshBasicMaterial>(null);
+  useFrame(({ clock }) => {
+    if (screen.current) screen.current.color.set(url ? (Math.sin(clock.elapsedTime * 3) > -0.6 ? p.status.done : p.status.thinking) : p.metal);
+  });
+  return (
+    <group
+      position={[HW - 0.9, 0, 0.6]}
+      rotation={[0, -Math.PI / 2, 0]}
+      onClick={(e) => {
+        if (!url) return;
+        e.stopPropagation();
+        window.open(url, "_blank", "noopener");
+      }}
+      onPointerOver={() => url && (document.body.style.cursor = "pointer")}
+      onPointerOut={() => (document.body.style.cursor = "")}
+    >
+      <Box size={[0.5, 1.0, 0.36]} at={[0, 0.5, 0]} material={mat("metalLight", { rough: 0.4, metal: 0.3 })} />
+      <Box size={[0.9, 0.58, 0.07]} at={[0, 1.38, 0.02]} material={mat("metal", { rough: 0.35, metal: 0.4 })} />
+      <mesh position={[0, 1.38, 0.06]}>
+        <planeGeometry args={[0.8, 0.48]} />
+        <meshBasicMaterial ref={screen} color={p.metal} toneMapped={false} />
+      </mesh>
+      {url && (
+        <mesh position={[0, 1.38, 0.065]}>
+          <circleGeometry args={[0.1, 3]} />
+          <meshBasicMaterial color="#ffffff" toneMapped={false} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
 // --- desks ---------------------------------------------------------------------------
 
 function Workstation({ index, slots, status }: { index: number; slots: number; status: AgentStatus | null }) {
@@ -476,6 +513,7 @@ export function Studio2({
     <group>
       <Room />
       <SprintClock />
+      <PreviewStation />
       {/* stand-up circle: a round rug in the middle of the ring */}
       <Kenney name="rugRound" position={[0, 0.005, 0]} scale={Math.min(1.7, (r - 1.4) / 0.92)} colors={{ carpet: p.rug, carpetDarker: p.rug2 }} shadows={false} />
       {Array.from({ length: slots }, (_, i) => (

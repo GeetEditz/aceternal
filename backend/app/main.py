@@ -24,6 +24,7 @@ from app.build.api import router as build_router
 from app.build.tasks import router as tasks_router
 from app.build.missions import router as missions_router
 from app.build.attachments import router as attachments_router
+from app.build.code import router as code_router
 from app.build.mcp_http import router as mcp_router
 from app.setup.api import router as setup_router
 from app.build.supervisor import AgentSupervisor
@@ -79,6 +80,7 @@ app.include_router(build_router)
 app.include_router(tasks_router)
 app.include_router(missions_router)
 app.include_router(attachments_router)
+app.include_router(code_router)
 app.include_router(mcp_router)
 app.include_router(setup_router)
 

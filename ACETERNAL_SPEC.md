@@ -502,6 +502,8 @@ All Build Mode runs also record metrics (Section 10) so real projects add to the
 
 ### 14.8 Preview
 - A **Preview station** prop in the office: when an agent starts a dev server (after approval), its URL appears in the UI with an "Open preview" button.
+- *As built:* agents call `start_preview(command, port)`; after the manager approves (deny list applies), Aceternal itself runs the command in the agent's folder (Git Bash on Windows), so the server outlives the agent's turn. When the port answers: `preview_ready` (URL, Open preview in a bar, the Live Feed and the kiosk); stopped or exited: `preview_stopped`. One preview per agent; stopped with the project and on shutdown.
+- *Code view as built:* read-only, from git: branch picker (main and each agent's branches with their task), file tree and viewer (line numbers, light highlighting), "Changes vs main" (`main...branch`) and per-commit diffs; folders without git get a plain listing. (Monaco can replace the viewer if editing is wanted later.)
 
 ### 14.10 Images in prompts
 - The manager can attach images (PNG / JPG / WEBP / GIF, at most 10 MB each, 5 per message) by paste, drag and drop or the paperclip: in the chat input, in direct messages to any agent, and in the mission briefing (the shared goal and each agent's box). The browser downscales images to a longest side of 2000 px before uploading; the backend checks the real type from the file's first bytes.

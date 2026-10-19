@@ -78,6 +78,7 @@ async def delete_project(project_id: str, session: Session = Depends(get_session
     agents = session.exec(select(Agent).where(Agent.project_id == project_id)).all()
     for agent in agents:
         supervisor.stop(agent.id)
+    await supervisor.previews.stop_project(project_id)  # before its event history goes
     for task in session.exec(select(Task).where(Task.project_id == project_id)).all():
         session.delete(task)
     session.commit()

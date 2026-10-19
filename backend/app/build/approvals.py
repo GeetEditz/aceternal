@@ -25,7 +25,7 @@ from app.setup.store import get_setting, set_setting
 
 
 def describe_action(tool: str, tool_input: dict[str, Any]) -> str:
-    if tool in ("Bash", "PowerShell") and isinstance(tool_input.get("command"), str):
+    if isinstance(tool_input.get("command"), str):  # Bash, PowerShell, Preview: the exact command
         return tool_input["command"]
     for key in ("file_path", "path", "url"):
         if isinstance(tool_input.get(key), str):

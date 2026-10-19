@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowRight, Check, ChevronRight, CircleAlert, Flag, Megaphone, ShieldAlert, ShieldCheck, Wrench, X } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, CircleAlert, ExternalLink, Flag, Megaphone, MonitorPlay, ShieldAlert, ShieldCheck, Wrench, X } from "lucide-react";
 import type { PendingApproval } from "@/build/api";
 import { roleLabel } from "@/build/format";
 import { roleColor } from "@/agentColors";
@@ -28,7 +28,8 @@ type Item =
   | { key: string; at: string; kind: "brief"; to: AgentRef; text: string; images?: AttachmentRef[] }
   | { key: string; at: string; kind: "mission"; mission: MissionView; phase: "started" | "updated" | "completed" }
   | { key: string; at: string; kind: "approval"; agent: AgentRef; action: string; reason: string; decision: string | null }
-  | { key: string; at: string; kind: "note"; text: string; tone?: "error" | "warn" | "good" };
+  | { key: string; at: string; kind: "note"; text: string; tone?: "error" | "warn" | "good" }
+  | { key: string; at: string; kind: "preview"; agent: AgentRef; url: string; command: string };
 
 /** Team tools that already show up as their own card (a message) are not repeated as steps. */
 const SHOWN_AS_MESSAGE = new Set(["mcp__team__send_message", "mcp__team__ask_manager", "mcp__team__request_review",
@@ -117,6 +118,12 @@ export function feedItems(events: AceternalEvent[]): Item[] {
         if (prev) prev.mission = { ...prev.mission, turns_used: m.turns_used, status: m.status };
         break;
       }
+      case "preview_ready":
+        push({ key, at, kind: "preview", agent: e.payload.agent, url: e.payload.url, command: e.payload.command });
+        break;
+      case "preview_stopped":
+        push({ key, at, kind: "note", text: `Preview by ${e.payload.agent.name} stopped (${e.payload.reason})` });
+        break;
       case "merge_completed": {
         const p = e.payload;
         const who = p.agent ? ` (${p.agent.name})` : "";
@@ -346,6 +353,21 @@ function FeedRow({
         </motion.div>
       );
     }
+    case "preview":
+      return (
+        <motion.div {...enter} className="mt-3 rounded-lg border border-status-done/40 px-3 py-2.5">
+          <div className="flex items-center gap-1.5 text-xs">
+            <MonitorPlay className="size-3.5 text-status-done" />
+            <span className="font-semibold" style={{ color: roleColor(item.agent.role) }}>{item.agent.name}</span>
+            <span className="text-muted-foreground">started a preview</span>
+            <span className="ml-auto tabular-nums text-muted-foreground">{time(item.at)}</span>
+          </div>
+          <div className="mt-1 truncate font-mono text-xs text-muted-foreground" title={item.command}>{item.command}</div>
+          <a href={item.url} target="_blank" rel="noreferrer noopener" className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background hover:opacity-90">
+            <ExternalLink className="size-3" /> Open preview · {item.url.replace(/^https?:\/\//, "")}
+          </a>
+        </motion.div>
+      );
     case "note":
       return (
         <div

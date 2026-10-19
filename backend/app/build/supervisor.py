@@ -106,6 +106,9 @@ class AgentSupervisor:
         self.team = TeamTools(self)
         self.approvals = ApprovalCenter()
         self.breaker = Breaker()
+        from app.build.preview import PreviewManager
+
+        self.previews = PreviewManager()
         board.set_listener(self.on_task_change)
 
     # -- identity for the team MCP server --------------------------------------
@@ -217,6 +220,7 @@ class AgentSupervisor:
         for worker in self._workers.values():
             worker.cancel()
         await asyncio.gather(*self._workers.values(), return_exceptions=True)
+        await self.previews.shutdown()
         board.set_listener(None)
 
     def _gate(self, mission_id: str) -> asyncio.Event:

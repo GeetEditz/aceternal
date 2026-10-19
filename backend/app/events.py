@@ -477,6 +477,28 @@ class MergeCompletedEvent(_Envelope):
     payload: MergeCompletedPayload
 
 
+class PreviewReadyPayload(_Model):
+    agent: AgentRef
+    url: str
+    command: str
+
+
+class PreviewStoppedPayload(_Model):
+    agent: AgentRef
+    url: str
+    reason: str
+
+
+class PreviewReadyEvent(_Envelope):
+    type: Literal["preview_ready"] = "preview_ready"
+    payload: PreviewReadyPayload
+
+
+class PreviewStoppedEvent(_Envelope):
+    type: Literal["preview_stopped"] = "preview_stopped"
+    payload: PreviewStoppedPayload
+
+
 class CircuitBreakerEvent(_Envelope):
     type: Literal["circuit_breaker"] = "circuit_breaker"
     payload: CircuitBreakerPayload
@@ -529,6 +551,8 @@ Event = Annotated[
         ApprovalResolvedEvent,
         CircuitBreakerEvent,
         MergeCompletedEvent,
+        PreviewReadyEvent,
+        PreviewStoppedEvent,
     ],
     Field(discriminator="type"),
 ]
