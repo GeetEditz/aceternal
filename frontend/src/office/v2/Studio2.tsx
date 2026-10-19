@@ -1,5 +1,6 @@
-import { useEffect, useMemo, type ReactNode } from "react";
-import { MeshBasicMaterial, MeshStandardMaterial, type Color, type Texture } from "three";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useFrame } from "@react-three/fiber";
+import { CanvasTexture, Color as ThreeColor, MeshBasicMaterial, MeshStandardMaterial, SRGBColorSpace, type Color, type Group, type Points, type Texture } from "three";
 import type { AgentStatus } from "@/types/events";
 import { DOOR, LOUNGE, PROPS, ROOM, ringRadius, seat, slotCount, type PropSpot } from "../layout";
 import { useOffice } from "../officeStore";
@@ -8,7 +9,8 @@ import { Kenney } from "./Kenney";
 import { Monitor } from "./Monitor";
 import { MusicSpeaker, useMusicPlaying } from "./MusicSpeaker";
 import { palette2, type PaletteKey } from "./palette2";
-import { Person } from "./Person";
+import { clockHands, daylight } from "./daylight";
+import { ChairsAwayContext, Person } from "./Person";
 import { boardWithNotes, codeScreen, poster, sky, woodFloor } from "./textures";
 
 /**
@@ -85,10 +87,7 @@ function Room() {
       {Array.from({ length: 5 }, (_, i) => winFrom + (i * (winTo - winFrom)) / 4).map((x) => (
         <Box key={x} size={[0.06, head - sill, 0.1]} at={[x, (sill + head) / 2, -HD - 0.02]} material={mat("metal", { rough: 0.4, metal: 0.4 })} />
       ))}
-      <mesh position={[(winFrom + winTo) / 2, (sill + head) / 2, -HD - 1.2]}>
-        <planeGeometry args={[winTo - winFrom + 2, head - sill + 1.2]} />
-        <meshBasicMaterial map={skyTex} toneMapped={false} />
-      </mesh>
+      <WindowSky map={skyTex} at={[(winFrom + winTo) / 2, (sill + head) / 2, -HD - 1.2]} size={[winTo - winFrom + 2, head - sill + 1.2]} />
       {/* left wall: equipment zone (lavender), coffee corner (apricot) with the door */}
       <Box size={[T, H, doorZ - 0.8 - -HD]} at={[-HW - T / 2, H / 2, (-HD + doorZ - 0.8) / 2]} material={mat("equipment")} />
       <Box size={[T, H, HD - (doorZ + 0.8)]} at={[-HW - T / 2, H / 2, (doorZ + 0.8 + HD) / 2]} material={mat("coffee")} />
@@ -96,6 +95,117 @@ function Room() {
       {/* skirting */}
       <Box size={[ROOM.width, 0.08, 0.03]} at={[0, 0.04, -HD + 0.015]} material={mat("woodDark")} cast={false} />
       <Box size={[0.03, 0.08, ROOM.depth]} at={[-HW + 0.015, 0.04, 0]} material={mat("woodDark")} cast={false} />
+    </group>
+  );
+}
+
+/** The sky behind the windows: darkens to a starry night between sprints. */
+function WindowSky({ map, at, size }: { map: Texture; at: [number, number, number]; size: [number, number] }) {
+  const clock = useOffice((s) => s.office.clock);
+  const mat = useRef<MeshBasicMaterial>(null);
+  const stars = useRef<Points>(null);
+  const night = useMemo(() => new ThreeColor("#1b2a4a"), []);
+  const white = useMemo(() => new ThreeColor("#ffffff"), []);
+  const starPositions = useMemo(() => {
+    const out = new Float32Array(60 * 3);
+    for (let i = 0; i < 60; i++) {
+      // deterministic scatter (no Math.random: same sky every load)
+      out[i * 3] = ((Math.sin(i * 12.9898) * 43758.5453) % 1) * size[0] * 0.5;
+      out[i * 3 + 1] = (((Math.sin(i * 78.233) * 12345.678) % 1) * 0.5 + 0.1) * size[1];
+      out[i * 3 + 2] = 0.02;
+    }
+    return out;
+  }, [size]);
+  useFrame(() => {
+    const d = daylight(clock, performance.now());
+    mat.current?.color.copy(night).lerp(white, d);
+    if (stars.current) {
+      const m = stars.current.material as { opacity: number };
+      m.opacity = Math.max(0, 1 - d * 1.6);
+      stars.current.visible = m.opacity > 0.01;
+    }
+  });
+  return (
+    <group position={at}>
+      <mesh>
+        <planeGeometry args={size} />
+        <meshBasicMaterial ref={mat} map={map} toneMapped={false} />
+      </mesh>
+      <points ref={stars} visible={false}>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" args={[starPositions, 3]} />
+        </bufferGeometry>
+        <pointsMaterial size={0.035} color="#ffffff" transparent opacity={0} sizeAttenuation toneMapped={false} />
+      </points>
+    </group>
+  );
+}
+
+/** The sprint clock on the board wall: label + hands (a lap a minute while a sprint runs; real time when idle). */
+function SprintClock() {
+  const p = palette2();
+  const clock = useOffice((s) => s.office.clock);
+  const minute = useRef<Group>(null);
+  const hour = useRef<Group>(null);
+  const [label, setLabel] = useState("");
+  const text = clock ? `${clock.label}${clock.ended ? " · done" : ""}` : "";
+  useEffect(() => setLabel(text), [text]);
+  const tex = useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 64;
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#ffffff";
+    g.fillRect(0, 0, 256, 64);
+    g.fillStyle = "#222222";
+    g.font = "600 30px Inter, 'Segoe UI', sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(label || "Studio", 128, 34);
+    const t = new CanvasTexture(c);
+    t.colorSpace = SRGBColorSpace;
+    return t;
+  }, [label, p]);
+  useEffect(() => () => tex.dispose(), [tex]);
+  useFrame(() => {
+    const h = clockHands(clock, performance.now(), new Date());
+    if (minute.current) minute.current.rotation.z = -h.minute;
+    if (hour.current) hour.current.rotation.z = -h.hour;
+  });
+  const R = 0.24;
+  return (
+    <group position={[2.45, 1.86, -HD + 0.035]}>
+      <mesh>
+        <circleGeometry args={[R, 48]} />
+        <meshStandardMaterial color="#fbfbf8" roughness={0.6} />
+      </mesh>
+      <mesh position={[0, 0, -0.005]}>
+        <torusGeometry args={[R, 0.02, 10, 48]} />
+        <meshStandardMaterial color={p.woodDark} roughness={0.5} />
+      </mesh>
+      {Array.from({ length: 12 }, (_, i) => (
+        <mesh key={i} position={[Math.sin((i / 12) * Math.PI * 2) * (R - 0.035), Math.cos((i / 12) * Math.PI * 2) * (R - 0.035), 0.004]}
+              rotation={[0, 0, -(i / 12) * Math.PI * 2]}>
+          <planeGeometry args={[i % 3 === 0 ? 0.014 : 0.008, i % 3 === 0 ? 0.04 : 0.025]} />
+          <meshBasicMaterial color="#333333" />
+        </mesh>
+      ))}
+      <group ref={hour} position={[0, 0, 0.008]}>
+        <mesh position={[0, 0.06, 0]}>
+          <planeGeometry args={[0.018, 0.12]} />
+          <meshBasicMaterial color="#222222" />
+        </mesh>
+      </group>
+      <group ref={minute} position={[0, 0, 0.01]}>
+        <mesh position={[0, 0.085, 0]}>
+          <planeGeometry args={[0.011, 0.17]} />
+          <meshBasicMaterial color={p.agentHex.reviewer} />
+        </mesh>
+      </group>
+      <mesh position={[0, -R - 0.11, 0]}>
+        <planeGeometry args={[0.5, 0.125]} />
+        <meshBasicMaterial map={tex} toneMapped={false} />
+      </mesh>
     </group>
   );
 }
@@ -117,7 +227,7 @@ function Workstation({ index, slots, status }: { index: number; slots: number; s
   return (
     <group position={[s.desk[0], 0, s.desk[1]]} rotation={[0, s.facing, 0]}>
       <Kenney name="desk" position={[0, 0, DESK_MODEL_Z]} rotation={Math.PI} />
-      <Kenney name="chairDesk" position={[0, 0, -0.8]} colors={{ carpet: p.fabric }} />
+      <DeskChair index={index} />
       <Monitor position={at("monitor")} rotation={Math.PI} code={screen} status={status} />
       <Kenney name="computerKeyboard" position={at("keyboard")} rotation={Math.PI} />
       <Kenney name="computerMouse" position={at("mouse")} rotation={Math.PI} />
@@ -132,6 +242,21 @@ function Workstation({ index, slots, status }: { index: number; slots: number; s
         at={at("notepad", DESK.top + 0.01)}
         material={mat(["rug", "rug2", "fabricWarm", "board"][index % 4]!)}
       />
+    </group>
+  );
+}
+
+/** The desk's chair; hidden while its owner has rolled it over to a teammate. */
+function DeskChair({ index }: { index: number }) {
+  const p = palette2();
+  const away = useContext(ChairsAwayContext);
+  const g = useRef<Group>(null);
+  useFrame(() => {
+    if (g.current) g.current.visible = !away?.has(index);
+  });
+  return (
+    <group ref={g}>
+      <Kenney name="chairDesk" position={[0, 0, -0.8]} colors={{ carpet: p.fabric }} />
     </group>
   );
 }
@@ -331,10 +456,13 @@ export function Studio2({
   }, [list]);
   const busyAt = (prop: "test_runner" | "scanner") => list.some((a) => a.spot.kind === "prop" && a.spot.prop === prop);
   const r = ringRadius(slots);
+  const [chairsAway] = useState(() => new Set<number>());
 
   return (
+    <ChairsAwayContext.Provider value={chairsAway}>
     <group>
       <Room />
+      <SprintClock />
       {/* stand-up circle: a round rug in the middle of the ring */}
       <Kenney name="rugRound" position={[0, 0.005, 0]} scale={Math.min(1.7, (r - 1.4) / 0.92)} colors={{ carpet: p.rug, carpetDarker: p.rug2 }} shadows={false} />
       {Array.from({ length: slots }, (_, i) => (
@@ -352,5 +480,6 @@ export function Studio2({
         <Person key={a.ref.id} agent={a} slots={slots} selected={a.ref.id === selectedId} onSelect={onSelect} />
       ))}
     </group>
+    </ChairsAwayContext.Provider>
   );
 }

@@ -14,8 +14,11 @@ export type Spot =
   | { kind: "desk" }
   | { kind: "prop"; prop: PropId }
   | { kind: "door" }
-  /** Talking to a teammate at their desk (seat, who), or at the Manager's door (seat -1). */
-  | { kind: "visit"; seat: number; who?: string }
+  /**
+   * Talking to a teammate at their desk (seat, who), or at the Manager's door (seat -1).
+   * `roll`: Developer and Tester pairing; the visitor rolls over on their chair.
+   */
+  | { kind: "visit"; seat: number; who?: string; roll?: boolean }
   /** A team message: standing in the stand-up circle with whoever is free. */
   | { kind: "huddle"; slot: number; of: number };
 export type Mood = "normal" | "celebrate" | "frustrated";
@@ -52,12 +55,27 @@ export interface BoardNote {
   order: number;
 }
 
+/**
+ * The sprint clock (and the day/night cycle it drives): a sprint in Agile
+ * runs, or a mission in Build Mode. `at` / `endedAt` are scene times (ms);
+ * -Infinity means "long ago" (seen while catching up on history).
+ */
+export interface SprintClock {
+  label: string;
+  at: number;
+  ended: boolean;
+  endedAt: number;
+  /** Build Mode: after a mission's evening, a new day dawns at this time. */
+  dawnAt?: number;
+}
+
 export interface OfficeState {
   mode: ProcessMode | "build" | null;
   phase: string | null;
   agents: Record<string, OfficeAgent>;
   outcome: "success" | "failed" | "stopped" | null;
   board: Record<string, BoardNote>;
+  clock: SprintClock | null;
 }
 
 export const BUBBLE_MS = 4500;
@@ -66,6 +84,15 @@ const BUBBLE_CHARS = 90;
 
 const ACKS = ["Got it!", "On it.", "Okay, thanks!", "Will do.", "Sounds good."];
 const TALK_BUBBLE_MS = 11_000;
+/** Dusk (4.5 s) plus a moment of night before the next sprint's dawn. */
+export const NIGHT_BREAK_MS = 7000;
+export const MISSION_EVENING_MS = 30_000;
+
+/** Put people in the stand-up circle (free ones only: a working agent stays at their desk). */
+function huddle(crowd: OfficeAgent[]): void {
+  const free = crowd.filter((a) => a.presence !== "leaving" && (a.spot.kind === "desk" || a.spot.kind === "huddle"));
+  free.forEach((a, slot) => (a.spot = { kind: "huddle", slot, of: free.length }));
+}
 
 /** Visits and huddles last until the walker is done talking (the scene calls visitDone). */
 function away(a: OfficeAgent): boolean {
@@ -77,7 +104,9 @@ function settle(a: OfficeAgent): void {
   if (!away(a)) a.spot = { kind: "desk" };
 }
 
-export const emptyOffice = (): OfficeState => ({ mode: null, phase: null, agents: {}, outcome: null, board: {} });
+export const emptyOffice = (): OfficeState => ({ mode: null, phase: null, agents: {}, outcome: null, board: {}, clock: null });
+
+const PAIR = new Set(["developer", "tester"]);
 
 /** Board column for a task or backlog status (older five-column names fold in). */
 export function boardColumn(status: string): BoardNote["column"] {
@@ -235,20 +264,47 @@ export function applyEvent(prev: OfficeState, e: AceternalEvent, live: boolean, 
       } else {
         const target = state.agents[to.id];
         if (target && target.ref.id !== from.ref.id && target.presence !== "leaving") {
-          from.spot = { kind: "visit", seat: target.seat, who: target.ref.id };
+          // Developer and Tester pair up: roll over on the chair instead of walking.
+          const roll = PAIR.has(from.ref.role) && PAIR.has(target.ref.role) && from.ref.role !== target.ref.role;
+          from.spot = { kind: "visit", seat: target.seat, who: target.ref.id, ...(roll ? { roll: true } : {}) };
           // The recipient answers once the visitor has walked over.
           touch(target.ref).bubble = { text: ACKS[e.seq % ACKS.length]!, at: now + 2600 };
         }
       }
       break;
     }
-    case "standup":
-      for (const u of e.payload.updates) say(touch(u.agent), u.update, live, now);
+    case "standup": {
+      const crowd = e.payload.updates.map((u) => touch(u.agent));
+      e.payload.updates.forEach((u, i) => say(crowd[i]!, u.update, live, now));
+      if (live) huddle(crowd);
+      break;
+    }
+    case "sprint_started": {
+      // A short night between sprints: the next dawn waits for dusk to pass.
+      const prev = state.clock;
+      const dawn = live && prev?.ended && prev.endedAt > -Infinity ? Math.max(now, prev.endedAt + NIGHT_BREAK_MS) : now;
+      state.clock = { label: `Sprint ${e.payload.sprint}`, at: live ? dawn : -Infinity, ended: false, endedAt: 0 };
+      // Everyone gathers in the stand-up circle to kick the sprint off.
+      if (live) huddle(Object.values(state.agents).filter((a) => a.presence !== "leaving").map((a) => touch(a.ref)));
+      break;
+    }
+    case "sprint_ended":
+      if (state.clock) state.clock = { ...state.clock, ended: true, endedAt: live ? now : -Infinity };
+      break;
+    case "mission_started":
+      state.clock = { label: e.payload.mission.process === "agile" ? "Sprint 1" : "Mission", at: live ? now : -Infinity, ended: false, endedAt: 0 };
+      break;
+    case "mission_completed":
+      // An evening after the mission, then a new day; in history it is simply day.
+      state.clock = live && state.clock ? { ...state.clock, ended: true, endedAt: now, dawnAt: now + MISSION_EVENING_MS } : null;
       break;
     case "approval_request": {
       const a = touch(e.payload.agent);
       a.status = "blocked";
       a.spot = { kind: "prop", prop: "manager" };
+      // Knocks on the glass door and asks.
+      say(a, `Knock, knock! May I run: ${e.payload.action}`, live, now);
+      if (a.bubble) a.bubble = { ...a.bubble, at: now + 2200, ms: 9000 };
       break;
     }
     case "bug_found": {

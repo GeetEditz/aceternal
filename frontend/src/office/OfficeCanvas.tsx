@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { CameraControls, ContactShadows, Environment, useProgress } from "@react-three/drei";
 import { Bloom, EffectComposer, N8AO, ToneMapping } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
-import { ACESFilmicToneMapping, Box3, NoToneMapping, Vector3, type PerspectiveCamera } from "three";
+import { ACESFilmicToneMapping, Box3, Color, NoToneMapping, Vector3, type DirectionalLight, type HemisphereLight, type PerspectiveCamera } from "three";
 import { useRunStore } from "@/store/runStore";
 import { ROOM } from "./layout";
 import { createOfficeStore, OfficeStoreContext, useOffice } from "./officeStore";
@@ -11,6 +11,7 @@ import { StudioScene } from "./StudioScene";
 import { palette2 } from "./v2/palette2";
 import { PositionsContext } from "./v2/Person";
 import { Studio2 } from "./v2/Studio2";
+import { daylight } from "./v2/daylight";
 
 export type Graphics = "high" | "low";
 
@@ -151,6 +152,37 @@ class SceneBoundary extends Component<{ fallback: ReactNode; children: ReactNode
 }
 
 /** Light loading screen while the office models download (first visit). */
+/**
+ * Day and night (sprint / mission driven, see v2/daylight.ts): the sun and sky
+ * lights and the environment reflections dim and turn moonlit between sprints.
+ */
+function DayNightLights() {
+  const clock = useOffice((s) => s.office.clock);
+  const scene = useThree((s) => s.scene);
+  const base = useRef<{ sun: number; sky: number; env: number; sunColor: Color; skyColor: Color } | null>(null);
+  const moon = useRef(new Color("#9db4ff"));
+  const dusk = useRef(new Color("#3a4a7a"));
+  const lights = useRef<{ sun: DirectionalLight; sky: HemisphereLight } | null>(null);
+  useFrame(() => {
+    if (!lights.current) {
+      const sun = scene.getObjectByName("sun-light") as DirectionalLight | undefined;
+      const sky = scene.getObjectByName("sky-light") as HemisphereLight | undefined;
+      if (!sun || !sky) return;
+      lights.current = { sun, sky };
+    }
+    const { sun, sky } = lights.current;
+    base.current ??= { sun: sun.intensity, sky: sky.intensity, env: scene.environmentIntensity ?? 1, sunColor: sun.color.clone(), skyColor: sky.color.clone() };
+    const b = base.current;
+    const d = daylight(clock, performance.now());
+    sun.intensity = b.sun * (0.12 + 0.88 * d);
+    sky.intensity = b.sky * (0.35 + 0.65 * d);
+    sun.color.copy(moon.current).lerp(b.sunColor, d);
+    sky.color.copy(dusk.current).lerp(b.skyColor, d);
+    scene.environmentIntensity = b.env * (0.25 + 0.75 * d);
+  });
+  return null;
+}
+
 function LoadingOverlay() {
   // Coarse selectors: dozens of models finish loading in a burst, and a full
   // subscription would re-render on every one (React's update-depth limit).
@@ -243,8 +275,10 @@ export function OfficeCanvas({
           <PositionsContext.Provider value={positions}>
             <color attach="background" args={[p.paper]} />
             <Driver runId={runId} />
-            <hemisphereLight args={[p.skyLow, p.wood, 0.55]} />
+            <DayNightLights />
+            <hemisphereLight args={[p.skyLow, p.wood, 0.55]} name="sky-light" />
             <directionalLight
+              name="sun-light"
               position={[9, 13, -8]}
               intensity={2.4}
               color={p.coffee}

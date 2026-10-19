@@ -6,11 +6,13 @@ import { Vector3, type Group } from "three";
 import { BUBBLE_MS, MOOD_MS, type OfficeAgent } from "../model";
 import { COFFEE, DOOR, huddleSpot, LOUNGE, PROPS, route, seat, visitSpot, type Vec2 } from "../layout";
 import { useOffice } from "../officeStore";
+import { Kenney } from "./Kenney";
 import { palette2 } from "./palette2";
 import { lookFor } from "./people";
 import { PersonFigure, type Overlay, type Pose } from "./PersonFigure";
 
 const WALK_SPEED = 1.35; // m/s, a relaxed office pace
+const ROLL_SPEED = 1.1; // rolling over on a desk chair
 const TURN_RATE = 9;
 const DWELL_MS = 1600; // time spent at equipment (the "Interact" clip)
 const STAND_UP_MS = 950; // Sitting_Exit
@@ -28,6 +30,8 @@ const HUDDLE_WAIT_MS = 12_000;
 
 /** Where each person currently is, so the camera can fly to them. */
 export const PositionsContext = createContext<Map<string, Vector3> | null>(null);
+/** Seats whose chair is out rolling with its owner (the desk hides its own chair meanwhile). */
+export const ChairsAwayContext = createContext<Set<number> | null>(null);
 
 interface Target {
   point: Vec2;
@@ -35,6 +39,8 @@ interface Target {
   seated: boolean;
   errand: boolean;
   prop: string | null;
+  /** Ride the desk chair there (Developer / Tester pairing). */
+  roll?: boolean;
 }
 
 type Rest = "none" | "coffee" | "sofa";
@@ -55,6 +61,7 @@ function targetFor(agent: OfficeAgent, slots: number, rest: Rest): Target {
       return { point: m.approach, facing: Math.atan2(m.at[0] - m.approach[0], m.at[1] - m.approach[1]), seated: false, errand: true, prop: "visit" };
     }
     const v = visitSpot(agent.spot.seat, slots);
+    if (agent.spot.roll) return { point: v.point, facing: v.facing, seated: true, errand: true, prop: "visit", roll: true };
     return { point: v.point, facing: v.facing, seated: false, errand: true, prop: "visit" };
   }
   if (agent.spot.kind === "huddle") {
@@ -114,6 +121,17 @@ export function Person({
   const skinTone = [p.skin1, p.skin2, p.skin3][look.skin - 1]!;
   const hairColor = [p.hair1, p.hair2, p.hair3, p.hair4][look.hairColor - 1]!;
   const positions = useContext(PositionsContext);
+  const chairsAway = useContext(ChairsAwayContext);
+  // On the chair, away from the desk (rolling over to pair, or rolling back).
+  const onChair = useRef(false);
+  const [chairOut, setChairOut] = useState(false);
+  const setOnChair = (v: boolean) => {
+    onChair.current = v;
+    setChairOut(v);
+    if (v) chairsAway?.add(agent.seat);
+    else chairsAway?.delete(agent.seat);
+  };
+  useEffect(() => () => void chairsAway?.delete(agent.seat), [chairsAway, agent.seat]);
 
   const root = useRef<Group>(null);
   const departed = useOffice((s) => s.departed);
@@ -168,6 +186,10 @@ export function Person({
   };
 
   const walkTo = (t: Target) => {
+    // Seated at the desk and off to pair: take the chair along. Back to the desk: still on it.
+    const toDesk = t.seated && t.prop == null && !t.roll;
+    if (t.roll && !onChair.current && sit.current === "seated") setOnChair(true);
+    else if (onChair.current && !t.roll && !toDesk) setOnChair(false);
     goal.current = t;
     const from: Vec2 = [pos.current.x, pos.current.z];
     const dist = Math.hypot(from[0] - t.point[0], from[1] - t.point[1]);
@@ -206,7 +228,7 @@ export function Person({
 
     // --- chair transitions: stand up before walking, sit down on arrival -----
     const wantsToMove = path.current.length > 0 || (celebrating && sit.current === "seated");
-    if (wantsToMove && (sit.current === "seated" || sit.current === "sittingDown")) {
+    if (wantsToMove && !onChair.current && (sit.current === "seated" || sit.current === "sittingDown")) {
       sit.current = "standingUp";
       sitUntil.current = now + STAND_UP_MS;
     }
@@ -216,16 +238,19 @@ export function Person({
     // --- walk along the path (only once standing) ------------------------------
     let moving = false;
     const next = path.current[0];
-    if (next && sit.current === "standing") {
+    const rolling = onChair.current && sit.current === "seated";
+    if (next && (sit.current === "standing" || rolling)) {
       const dx = next[0] - pos.current.x;
       const dz = next[1] - pos.current.z;
       const d = Math.hypot(dx, dz);
-      const step = WALK_SPEED * dt;
+      const step = (rolling ? ROLL_SPEED : WALK_SPEED) * dt;
       if (d <= step) {
         pos.current.x = next[0];
         pos.current.z = next[1];
         path.current.shift();
         if (path.current.length === 0) {
+          // Rolled back to the desk: the chair is home again.
+          if (onChair.current && goal.current.prop == null && !goal.current.roll) setOnChair(false);
           if (agent.presence === "leaving") departed(agent.ref.id);
           else if (agent.presence === "entering") arrived(agent.ref.id);
           if (errand.current) {
@@ -289,6 +314,7 @@ export function Person({
     const working = agent.status === "thinking" || agent.status === "tool";
     if (sit.current === "standingUp") apply("standUp", "none");
     else if (sit.current === "sittingDown") apply("sitDown", "none");
+    else if (moving && rolling) apply(bubbleVisible ? "sitTalk" : "sit", "none");
     else if (moving) apply("walk", "none");
     else if (sit.current === "seated") {
       if (bubbleVisible) apply("sitTalk", "none");
@@ -319,6 +345,7 @@ export function Person({
       onPointerOver={() => (document.body.style.cursor = "pointer")}
       onPointerOut={() => (document.body.style.cursor = "")}
     >
+      {chairOut && <Kenney name="chairDesk" position={[0, 0, -0.28]} colors={{ carpet: p.fabric }} />}
       <PersonFigure look={look} signature={signature} skinTone={skinTone} hairColor={hairColor} pose={pose} overlay={overlay} timeOffset={agent.seat} />
       {selected && (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
