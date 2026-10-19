@@ -117,6 +117,17 @@ export function feedItems(events: AceternalEvent[]): Item[] {
         if (prev) prev.mission = { ...prev.mission, turns_used: m.turns_used, status: m.status };
         break;
       }
+      case "circuit_breaker": {
+        const p = e.payload;
+        const text = {
+          steer: `Circuit breaker steered ${p.agent.name}: it ${p.reason}`,
+          pause: `Circuit breaker paused ${p.agent.name}: it ${p.reason}. Resume it from its card.`,
+          stop: `Circuit breaker stopped ${p.agent.name} for this mission: it ${p.reason}`,
+          released: `${p.agent.name} is working again (${p.reason})`,
+        }[p.level];
+        push({ key, at, kind: "note", text, tone: p.level === "released" ? "good" : p.level === "steer" ? "warn" : "error" });
+        break;
+      }
       case "review_verdict":
         push({ key, at, kind: "note", text: `Final review: ${e.payload.verdict === "approve" ? "approved" : "changes requested"}${e.payload.reasons[0] ? ` · ${e.payload.reasons[0]}` : ""}`, tone: e.payload.verdict === "approve" ? "good" : "warn" });
         break;

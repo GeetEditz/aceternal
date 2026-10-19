@@ -452,6 +452,19 @@ class ApprovalResolvedEvent(_Envelope):
     payload: ApprovalResolvedPayload
 
 
+class CircuitBreakerPayload(_Model):
+    """An agent looped or kept failing: steered, paused or stopped (or released by the manager)."""
+
+    agent: AgentRef
+    level: Literal["steer", "pause", "stop", "released"]
+    reason: str
+
+
+class CircuitBreakerEvent(_Envelope):
+    type: Literal["circuit_breaker"] = "circuit_breaker"
+    payload: CircuitBreakerPayload
+
+
 class MissionStartedEvent(_Envelope):
     type: Literal["mission_started"] = "mission_started"
     payload: MissionPayload
@@ -497,6 +510,7 @@ Event = Annotated[
         MissionUpdatedEvent,
         MissionCompletedEvent,
         ApprovalResolvedEvent,
+        CircuitBreakerEvent,
     ],
     Field(discriminator="type"),
 ]

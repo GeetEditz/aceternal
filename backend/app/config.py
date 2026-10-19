@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     approval_timeout_s: int = 900
     # Default turn budget of a mission (all agents' turns together).
     mission_turn_budget: int = 60
+    # Turns one agent may take in one mission before the circuit breaker pauses it.
+    agent_turn_cap: int = 20
 
     # --- Storage ---
     database_url: str = f"sqlite:///{(REPO_ROOT / 'backend' / 'aceternal.db').as_posix()}"

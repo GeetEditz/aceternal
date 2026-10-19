@@ -1,5 +1,5 @@
 import { Plus, TerminalSquare } from "lucide-react";
-import type { Agent } from "@/build/api";
+import { api, type Agent } from "@/build/api";
 import { roleLabel } from "@/build/format";
 import { agentState, currentTask, doingNow, sessionLines } from "@/build/session";
 import { roleColor, statusColor } from "@/agentColors";
@@ -15,7 +15,9 @@ export function TeamStrip({
   onSelect,
   onSession,
   onHire,
+  onChanged = () => undefined,
 }: {
+  onChanged?: () => void;
   agents: Agent[];
   events: AceternalEvent[];
   selectedId: string | null;
@@ -31,7 +33,8 @@ export function TeamStrip({
         const working = state === "working";
         const task = currentTask(events, a.id);
         const status = working ? "thinking" : state === "approval" || state === "queued" ? "tool" : state === "error" ? "blocked" : "idle";
-        const label = { working: "working", queued: "queued", approval: "needs you", error: "error", idle: "idle" }[state];
+        const held = a.held;
+        const label = held ? (held.level === "stop" ? "stopped" : "paused") : { working: "working", queued: "queued", approval: "needs you", error: "error", idle: "idle" }[state];
         return (
           <div
             key={a.id}
@@ -50,15 +53,30 @@ export function TeamStrip({
                 <span className="truncate font-medium">{a.name}</span>
                 <span className="text-xs text-muted-foreground">{roleLabel(a.role)}</span>
                 <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
-                  <span className={cn("size-1.5 rounded-full", working && "animate-pulse")} style={{ backgroundColor: statusColor(status) }} />
+                  <span className={cn("size-1.5 rounded-full", working && "animate-pulse")} style={{ backgroundColor: statusColor(held ? "blocked" : status) }} />
                   {label}
                 </span>
               </div>
+              {held ? (
+                <div className="flex min-w-0 items-center gap-1.5 text-xs">
+                  <span className="truncate text-status-blocked" title={held.reason}>Circuit breaker: {held.reason}</span>
+                  <button
+                    className="shrink-0 font-medium text-primary hover:underline"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void api.resume(a.id).then(onChanged);
+                    }}
+                  >
+                    Resume
+                  </button>
+                </div>
+              ) : (
               <div className="truncate text-xs text-muted-foreground" title={task?.title}>
                 {state === "idle" || state === "error"
                   ? task ? `On ${task.ref} · ${task.title}` : `${a.engine === "ollama" ? "Ollama" : "Claude"} · ${a.model}`
                   : doingNow(lines, task)}
               </div>
+              )}
             </div>
             <div className="absolute top-1 right-1 hidden gap-0.5 rounded-md bg-background group-hover:flex">
               <Button variant="ghost" size="icon-xs" aria-label="Session view" onClick={(e) => { e.stopPropagation(); onSession(a.id); }}>

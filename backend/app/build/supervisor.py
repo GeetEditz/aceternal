@@ -28,6 +28,7 @@ from sqlmodel import Session, col, select
 
 from app.build import attachments as atts
 from app.build import board, briefing, vision
+from app.build.breaker import FAILED_TURNS, TurnWatch
 from app.build.safety import allowed_tool_rules
 from app.claude_runner import Entry, TurnResult, TurnSpec, find_claude, run_turn
 from app.config import get_settings
@@ -86,6 +87,7 @@ class AgentSupervisor:
         # `claude_cmd` overrides the CLI executable (tests use a fake one);
         # `turn_runner` replaces running Claude Code altogether (orchestrator tests).
         from app.build.approvals import ApprovalCenter
+        from app.build.breaker import Breaker
         from app.build.team import TeamTools
 
         self._claude_cmd = claude_cmd
@@ -103,6 +105,7 @@ class AgentSupervisor:
         self.peak_running = 0
         self.team = TeamTools(self)
         self.approvals = ApprovalCenter()
+        self.breaker = Breaker()
         board.set_listener(self.on_task_change)
 
     # -- identity for the team MCP server --------------------------------------
@@ -127,6 +130,8 @@ class AgentSupervisor:
     async def send(self, agent_id: str, text: str, attachments: list[str] | None = None) -> None:
         """A message from the manager (the agent dropdown / input bar), optionally with images."""
         agent, project = self._load(agent_id)
+        if self.breaker.is_held(agent_id):
+            await self.release(agent_id, "the manager sent a message")
         ids = list(attachments or [])
         with Session(get_engine(), expire_on_commit=False) as session:
             refs = [atts.ref(a) for a in atts.resolve(session, project.id, ids)]
@@ -229,6 +234,8 @@ class AgentSupervisor:
                 agent = session.get(Agent, agent_id)
                 if agent is None or agent.removed_at is not None or not self.unread(session, agent_id):
                     return
+                if self.breaker.is_held(agent_id):
+                    return  # paused or stopped by the circuit breaker; mail waits
                 project = session.get(Project, agent.project_id)
                 assert project is not None
                 mission = briefing.active_mission(session, project.id)
@@ -336,6 +343,7 @@ class AgentSupervisor:
                 session.add(mission)
                 session.commit()
                 await self._emit_mission(session, mission, "mission_updated")
+                self.breaker.mission_turns[(mission.id, agent_id)] += 1
 
         for m in messages:
             if m.kind == "brief":
@@ -361,6 +369,7 @@ class AgentSupervisor:
 
         claude_bin = find_claude(settings.claude_bin)
         claude_cmd = self._claude_cmd or ([claude_bin] if claude_bin else None)
+        watch = TurnWatch()  # the circuit breaker's eye on this turn
         try:
             if claude_cmd is None and self._runner is run_turn:
                 result = TurnResult(ok=False, error="Claude Code CLI not found on PATH")
@@ -385,6 +394,8 @@ class AgentSupervisor:
 
                 async def on_entry(entry: Entry) -> None:
                     nonlocal started
+                    if watch.see(entry):
+                        cancel.set()  # looping: stop this turn, the breaker decides what next
                     # The session exists on disk once Claude Code reports it is ready;
                     # from then on every turn must --resume it, even if this one fails.
                     if not started and entry["kind"] == "system" and entry["text"].startswith("session ready"):
@@ -407,7 +418,13 @@ class AgentSupervisor:
             self.running.discard(agent_id)
 
         agent, _ = self._load(agent_id)
-        if result.ok:
+        tripped = watch.tripped
+        if tripped:
+            self._save(agent_id, status="error")
+            await self._emit(project, agent, {"kind": "error", "text": f"circuit breaker: {tripped}", "is_error": True})
+            await self._trip(agent_id, tripped, mission_id)
+        elif result.ok:
+            self.breaker.turn_ok(agent_id)
             self._save(agent_id, status="idle", turns=agent.turns + 1, cost_usd=agent.cost_usd + result.cost_usd)
             await self._emit(project, agent, {
                 "kind": "turn_completed", "text": result.text,
@@ -420,6 +437,52 @@ class AgentSupervisor:
             self._save(agent_id, status="error")
             await self._emit(project, agent, {"kind": "error", "text": result.error or "turn failed",
                                               "is_error": True})
+            if result.error != "stopped by the manager" and self.breaker.turn_failed(agent_id):
+                await self._trip(agent_id, f"failed {FAILED_TURNS} turns in a row (last: {(result.error or '')[:140]})", mission_id)
+        if mission_id and not self.breaker.is_held(agent_id):
+            cap = get_settings().agent_turn_cap
+            if self.breaker.mission_turns[(mission_id, agent_id)] >= cap:
+                await self._hold(agent_id, "pause", f"used its turn cap for this mission ({cap} turns)", mission_id)
+
+    # -- circuit breaker ---------------------------------------------------------------------
+
+    async def _trip(self, agent_id: str, reason: str, mission_id: str | None) -> None:
+        level = self.breaker.strike(agent_id)
+        if level == "steer":
+            agent, project = self._load(agent_id)
+            await broadcaster.emit(project.run_id, "circuit_breaker", {"agent": agent.ref(), "level": "steer", "reason": reason})
+            with Session(get_engine(), expire_on_commit=False) as session:
+                self.deliver(session, project.id, agent_id, "system",
+                             f"The circuit breaker stopped your last turn: you {reason}. That approach is not working. Step back, "
+                             "try a different approach, or ask a teammate (send_message) or the manager (ask_manager) "
+                             "for help. Do not repeat the same command.", kind="notice", mission_id=mission_id)
+            return
+        await self._hold(agent_id, level, reason, mission_id)
+
+    async def _hold(self, agent_id: str, level: str, reason: str, mission_id: str | None) -> None:
+        agent, project = self._load(agent_id)
+        self.breaker.hold(agent_id, level, reason)
+        await broadcaster.emit(project.run_id, "circuit_breaker", {"agent": agent.ref(), "level": level, "reason": reason})
+        with Session(get_engine(), expire_on_commit=False) as session:
+            if level == "stop":
+                self.take_unread(session, agent_id)  # its mail is dropped
+            lead = lead_of(team_of(session, project.id))
+            if lead is not None and lead.id != agent_id:
+                what = ("is paused until the manager resumes it" if level == "pause"
+                        else "is stopped for this mission")
+                self.deliver(session, project.id, lead.id, "system",
+                             f"The circuit breaker {'paused' if level == 'pause' else 'stopped'} {agent.name}: it {reason}. "
+                             f"{agent.name} {what}. Reassign its open tasks (update via the board) or carry on without it.",
+                             kind="notice", mission_id=mission_id)
+
+    async def release(self, agent_id: str, why: str = "the manager resumed it") -> bool:
+        """The manager lets a paused or stopped agent work again."""
+        if not self.breaker.release(agent_id):
+            return False
+        agent, project = self._load(agent_id)
+        await broadcaster.emit(project.run_id, "circuit_breaker", {"agent": agent.ref(), "level": "released", "reason": why})
+        self.wake(agent_id, 0)
+        return True
 
     async def _after_turn(self, agent_id: str, mission_id: str) -> None:
         with Session(get_engine(), expire_on_commit=False) as session:
@@ -522,6 +585,7 @@ class AgentSupervisor:
             lead = lead_of(team)
             await self._emit_mission(session, mission, "mission_started")
             self._gate(mission.id).set()
+            self.breaker.reset([a.id for a in team])
             goal_images = json.loads(mission.attachments_json or "[]")
             brief_images = {b["agent_id"]: b.get("attachments", []) for b in json.loads(mission.briefs_json)}
             for a in team:

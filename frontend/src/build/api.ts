@@ -27,6 +27,8 @@ export interface Agent {
   busy: boolean;
   /** Can its model see images? null = unknown (Ollama not reachable). */
   vision: boolean | null;
+  /** Held by the circuit breaker (paused or stopped), with why. */
+  held: { level: "pause" | "stop"; reason: string } | null;
 }
 
 export interface UploadedAttachment extends AttachmentRef {
@@ -161,6 +163,7 @@ export const api = {
     }),
   ollamaModels: () => request<{ status: "ok" | "missing" | "error"; models: { name: string; size: number | null }[] }>("/api/setup/ollama/models"),
   stop: (agentId: string) => post<{ stopped: boolean }>(`/api/agents/${agentId}/stop`),
+  resume: (agentId: string) => post<{ resumed: boolean }>(`/api/agents/${agentId}/resume`),
   fire: (agentId: string) => request<{ removed: boolean }>(`/api/agents/${agentId}`, { method: "DELETE" }),
   tasks: (projectId: string) => request<TaskRow[]>(`/api/projects/${projectId}/tasks`),
   taskHistory: (taskId: string) => request<TaskHistoryItem[]>(`/api/tasks/${taskId}/history`),

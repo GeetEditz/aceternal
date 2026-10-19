@@ -83,7 +83,7 @@ export function ProjectOffice() {
   const last = events[events.length - 1];
   useEffect(() => {
     if (!last) return;
-    if (last.type === "agent_hired" || last.type === "agent_removed" ||
+    if (last.type === "agent_hired" || last.type === "agent_removed" || last.type === "circuit_breaker" ||
         (last.type === "session_entry" && ["turn_completed", "error"].includes(last.payload.kind))) {
       void b.refreshAgents();
     }
@@ -153,6 +153,7 @@ export function ProjectOffice() {
           onSelect={b.selectAgent}
           onSession={(id) => navigate(`/projects/${project.id}/agents/${id}`)}
           onHire={() => setHire(true)}
+          onChanged={() => void b.refreshAgents()}
         />
         {selected && (
           <InputBar

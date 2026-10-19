@@ -263,6 +263,14 @@ export function applyEvent(prev: OfficeState, e: AceternalEvent, live: boolean, 
       settle(touch(e.payload.agent));
       break;
     }
+    case "circuit_breaker": {
+      const a = touch(e.payload.agent);
+      if (e.payload.level === "pause" || e.payload.level === "stop") {
+        a.status = "blocked";
+        feel(a, "frustrated", live, now);
+      }
+      break;
+    }
     case "approval_resolved": {
       const a = touch(e.payload.agent);
       a.status = "thinking";

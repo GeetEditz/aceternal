@@ -484,6 +484,7 @@ Goal: a local-first harness where the user builds **any real project** with a te
   - **Always deny:** commands matching a deny list (e.g. disk formatting, recursive delete outside the project, reading `~/.ssh` or `.env` files of other projects).
 - "Ask" requests become `approval_request` events: the agent walks to the Manager's glass door and knocks, and a dialog shows the exact command with Approve / Deny / Always allow for this project.
 - **Budgets and circuit breaker:** per-agent and per-project caps on turns; detect loops (same error or same action repeated N times) → steer the agent with a message, then pause it, then stop it and tell Ace and the user.
+  *As built:* within a turn, the same action 4 times or the same tool error 3 times stops the turn; 3 failed turns in a row count the same. Strike 1 steers (a note naming what it repeats), 2 pauses (held until the manager resumes it from its card or messages it; Ace is told), 3 stops it for the mission (mail dropped; Ace is told to reassign). Each agent also has a per-mission turn cap (`AGENT_TURN_CAP`, default 20) besides the mission's total turn budget. Event: `circuit_breaker` (agent, level steer / pause / stop / released, reason).
 - Optional later: run a project inside a Docker dev container.
 
 ### 14.6 Git workflow

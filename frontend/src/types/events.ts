@@ -235,6 +235,12 @@ export interface MissionPayload {
   mission: MissionView;
 }
 
+export interface CircuitBreakerPayload {
+  agent: AgentRef;
+  level: "steer" | "pause" | "stop" | "released";
+  reason: string;
+}
+
 export interface ApprovalResolvedPayload {
   agent: AgentRef;
   action: string;
@@ -283,6 +289,7 @@ export interface EventPayloadMap {
   mission_updated: MissionPayload;
   mission_completed: MissionPayload;
   approval_resolved: ApprovalResolvedPayload;
+  circuit_breaker: CircuitBreakerPayload;
 }
 
 /**

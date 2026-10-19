@@ -150,10 +150,14 @@ class AgentView(BaseModel):
     busy: bool = False
     # Can the agent's model see images? None = unknown (Ollama not reachable).
     vision: bool | None = True
+    # Held by the circuit breaker: {"level": "pause" | "stop", "reason": ...}
+    held: dict[str, str] | None = None
 
 
 def _view(agent: Agent, supervisor: AgentSupervisor, sees: bool | None = True) -> AgentView:
-    return AgentView(**agent.model_dump(), busy=supervisor.is_busy(agent.id), vision=sees)
+    held = supervisor.breaker.held.get(agent.id)
+    return AgentView(**agent.model_dump(), busy=supervisor.is_busy(agent.id), vision=sees,
+                     held={"level": held[0], "reason": held[1]} if held else None)
 
 
 @router.get("/projects/{project_id}/agents", response_model=list[AgentView])
@@ -254,6 +258,12 @@ async def update_agent(agent_id: str, req: UpdateAgentRequest, session: Session 
     session.commit()
     session.refresh(agent)
     return _view(agent, supervisor, await vision.can_see_images(agent))
+
+
+@router.post("/agents/{agent_id}/resume")
+async def resume_agent(agent_id: str, supervisor: AgentSupervisor = Depends(get_supervisor)) -> dict[str, bool]:
+    """Let an agent the circuit breaker paused or stopped work again."""
+    return {"resumed": await supervisor.release(agent_id)}
 
 
 @router.post("/agents/{agent_id}/stop")
