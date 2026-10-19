@@ -21,6 +21,8 @@ export interface Agent {
   model: string;
   session_id: string;
   session_started: boolean;
+  /** Its own git worktree (relative to the project), or "" for the project folder. */
+  workdir: string;
   status: "idle" | "working" | "error";
   turns: number;
   cost_usd: number;

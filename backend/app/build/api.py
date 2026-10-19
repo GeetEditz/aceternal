@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
 from app.build import attachments as atts
-from app.build import vision
+from app.build import gitflow, vision
 from app.build.projects import ProjectError, create_project, open_project, remove_aceternal_dir
 from app.build.supervisor import AgentSupervisor
 from app.config import get_settings
@@ -144,6 +144,7 @@ class AgentView(BaseModel):
     model: str
     session_id: str
     session_started: bool
+    workdir: str = ""
     status: str
     turns: int
     cost_usd: float
@@ -182,6 +183,13 @@ async def hire_agent(project_id: str, req: HireAgentRequest, session: Session = 
     model = req.model or (saved_model or settings.ollama_model if engine == "ollama" else settings.claude_model)
     agent = Agent(id=uuid.uuid4().hex[:12], project_id=project.id, name=req.name.strip(), role=req.role,
                   engine=engine, model=model, session_id=str(uuid.uuid4()))
+    # Its own git worktree and branch (Section 14.6), when the project is a git repository.
+    root = Path(project.path)
+    if gitflow.wants_worktree(agent.role) and gitflow.is_repo(root):
+        try:
+            agent.workdir = gitflow.create_worktree(root, agent.name, agent.id)
+        except gitflow.GitError:
+            agent.workdir = ""  # works in the project folder instead
     session.add(agent)
     session.commit()
     session.refresh(agent)

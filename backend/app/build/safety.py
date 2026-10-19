@@ -15,6 +15,8 @@ SAFE_COMMANDS: tuple[str, ...] = (
     # git: inspect and commit locally (never push)
     "git status", "git status *", "git diff", "git diff *", "git log", "git log *", "git show *",
     "git branch", "git add *", "git commit *",
+    # bring main into your own branch (worktrees), or back out of a merge
+    "git merge main", "git merge master", "git merge --abort",
     # tests
     "pytest", "pytest *", "python -m pytest", "python -m pytest *", "py -m pytest", "py -m pytest *",
     "npm test", "npm test *", "npm run test", "npm run test *", "npx vitest *", "npx jest *",

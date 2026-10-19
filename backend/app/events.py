@@ -460,6 +460,23 @@ class CircuitBreakerPayload(_Model):
     reason: str
 
 
+class MergeCompletedPayload(_Model):
+    """A finished task's branch merged into main (or not: conflicts go back to its author)."""
+
+    task_id: str
+    ref: str
+    branch: str
+    agent: AgentRef | None
+    ok: bool
+    conflicts: list[str] = []
+    detail: str = ""
+
+
+class MergeCompletedEvent(_Envelope):
+    type: Literal["merge_completed"] = "merge_completed"
+    payload: MergeCompletedPayload
+
+
 class CircuitBreakerEvent(_Envelope):
     type: Literal["circuit_breaker"] = "circuit_breaker"
     payload: CircuitBreakerPayload
@@ -511,6 +528,7 @@ Event = Annotated[
         MissionCompletedEvent,
         ApprovalResolvedEvent,
         CircuitBreakerEvent,
+        MergeCompletedEvent,
     ],
     Field(discriminator="type"),
 ]

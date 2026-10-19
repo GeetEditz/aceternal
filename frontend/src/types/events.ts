@@ -235,6 +235,16 @@ export interface MissionPayload {
   mission: MissionView;
 }
 
+export interface MergeCompletedPayload {
+  task_id: string;
+  ref: string;
+  branch: string;
+  agent: AgentRef | null;
+  ok: boolean;
+  conflicts: string[];
+  detail: string;
+}
+
 export interface CircuitBreakerPayload {
   agent: AgentRef;
   level: "steer" | "pause" | "stop" | "released";
@@ -290,6 +300,7 @@ export interface EventPayloadMap {
   mission_completed: MissionPayload;
   approval_resolved: ApprovalResolvedPayload;
   circuit_breaker: CircuitBreakerPayload;
+  merge_completed: MergeCompletedPayload;
 }
 
 /**

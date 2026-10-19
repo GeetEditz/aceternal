@@ -95,6 +95,8 @@ class Agent(SQLModel, table=True):
     # later turns (also after a backend restart) pass --resume.
     session_id: str
     session_started: bool = False
+    # Its own git worktree, relative to the project folder ("" = the project folder itself).
+    workdir: str = ""
     status: str = "idle"  # idle | working | error
     turns: int = 0
     cost_usd: float = 0.0
@@ -129,6 +131,8 @@ class Task(SQLModel, table=True):
     created_by: str = "manager"  # "manager" or an agent id
     # Short per-project number: agents and people call this task "T<number>".
     number: int = 0
+    # The git branch the work was done on (aceternal/<agent>/T<n>), once started in a worktree.
+    branch: str | None = None
     mission_id: str | None = Field(default=None, foreign_key="mission.id", index=True)
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)

@@ -491,6 +491,7 @@ Goal: a local-first harness where the user builds **any real project** with a te
 - Each agent works on its own **git worktree + branch** (`aceternal/<agent>/<task-id>`), so agents never overwrite each other.
 - When a task reaches Review, the Reviewer reviews the diff; on approval, Ace merges into the main branch. Merge conflicts go back to the author agent.
 - Code view (Monaco) shows the file tree, each agent's branch, and diffs per commit.
+- *As built (H3):* Developers, Testers, Analysts and Architects get a worktree at hire (`.aceternal/worktrees/<slug>`, branch `aceternal/<slug>/home`); Ace (the integrator) and the Reviewer work on main in the project folder. A Claude Code session belongs to the folder it started in, so agents whose session already started keep theirs. Starting a task puts the agent on `aceternal/<slug>/T<n>` from main with its dependencies' branches merged in; marking it done commits what was left uncommitted; the final review's approval merges every finished task branch into main in order (`--no-ff`). A conflict aborts that merge, reopens the task and tells the author (`git merge main` is on the safe list). Worktree agents also get `--add-dir` for the attachments. Not a git repository, or no git: everyone works in the project folder. Event: `merge_completed`.
 
 ### 14.7 Process models in Build Mode (our unique feature)
 When the user starts work, they choose how the team operates; Ace's prompt and the orchestrator enforce it, and the office scene follows:

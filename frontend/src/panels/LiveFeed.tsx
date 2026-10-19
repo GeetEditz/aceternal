@@ -117,6 +117,14 @@ export function feedItems(events: AceternalEvent[]): Item[] {
         if (prev) prev.mission = { ...prev.mission, turns_used: m.turns_used, status: m.status };
         break;
       }
+      case "merge_completed": {
+        const p = e.payload;
+        const who = p.agent ? ` (${p.agent.name})` : "";
+        push(p.ok
+          ? { key, at, kind: "note", text: `Merged ${p.ref}${who} into main`, tone: "good" }
+          : { key, at, kind: "note", text: `${p.ref}${who} does not merge into main${p.conflicts.length ? `: conflicts in ${p.conflicts.join(", ")}` : ""}. Sent back to its author.`, tone: "warn" });
+        break;
+      }
       case "circuit_breaker": {
         const p = e.payload;
         const text = {

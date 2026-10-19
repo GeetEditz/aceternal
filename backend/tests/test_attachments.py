@@ -157,7 +157,8 @@ def test_agents_can_forward_images(team_client: TestClient) -> None:
     team_client.post(f"/api/agents/{agents['Ace']['id']}/messages", json={"text": "Pass this on", "attachments": [att["id"]]})
     wait_until(lambda: "dev_prompt" in seen)
     assert seen["ace_result"].startswith("Delivered to Dev with 1 image(s)")
-    assert f".aceternal/attachments/{att['id']}.png" in seen["dev_prompt"] and "from Ace" in seen["dev_prompt"]
+    # Dev works in its own worktree, so it gets the image's absolute path.
+    assert f"{att['id']}.png" in seen["dev_prompt"] and "from Ace" in seen["dev_prompt"]
     assert all(len(v) == 1 for v in seen["images"].values())  # both turns showed the image itself
     msg = next(e["payload"] for e in events(team_client, project, "agent_message"))
     assert msg["attachments"][0]["id"] == att["id"]

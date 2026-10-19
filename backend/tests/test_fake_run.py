@@ -10,7 +10,8 @@ from app.fake_run import AGENTS, BACKLOG, WATERFALL_PHASES, Step, agile_script, 
 
 TASK = "Library management system"
 BUILD_MODE_TYPES = {"agent_hired", "agent_removed", "session_entry", "task_created", "task_updated", "task_deleted",
-                    "mission_started", "mission_updated", "mission_completed", "approval_resolved", "circuit_breaker"}
+                    "mission_started", "mission_updated", "mission_completed", "approval_resolved", "circuit_breaker",
+                    "merge_completed"}
 ALL_EVENT_TYPES = {
     cls.model_fields["type"].default for cls in get_args(get_args(Event)[0])
 } - BUILD_MODE_TYPES

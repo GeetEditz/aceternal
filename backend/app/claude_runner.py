@@ -70,6 +70,8 @@ class TurnSpec:
     mcp_tool_timeout_ms: int = 960_000
     # Images to show the model this turn: (media type, file path).
     images: Sequence[tuple[str, Path]] = ()
+    # Extra folders the file tools may read (e.g. the attachments, for agents in a worktree).
+    add_dirs: Sequence[Path] = ()
     timeout_s: float = 600
     ollama_base_url: str = "http://localhost:11434"
 
@@ -115,6 +117,8 @@ def build_command(spec: TurnSpec, claude_cmd: Sequence[str]) -> list[str]:
         cmd += ["--permission-prompts", "none"]
     if spec.stream_partial:
         cmd += ["--include-partial-messages"]
+    for d in spec.add_dirs:
+        cmd += ["--add-dir", str(d)]
     if spec.mcp_config:
         cmd += ["--mcp-config", spec.mcp_config]
     if spec.allowed_tools:

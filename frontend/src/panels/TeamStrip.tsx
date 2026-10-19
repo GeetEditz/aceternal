@@ -73,7 +73,7 @@ export function TeamStrip({
               ) : (
               <div className="truncate text-xs text-muted-foreground" title={task?.title}>
                 {state === "idle" || state === "error"
-                  ? task ? `On ${task.ref} · ${task.title}` : `${a.engine === "ollama" ? "Ollama" : "Claude"} · ${a.model}`
+                  ? task ? `On ${task.ref} · ${task.title}` : `${a.engine === "ollama" ? "Ollama" : "Claude"} · ${a.model}${a.workdir ? " · own branch" : ""}`
                   : doingNow(lines, task)}
               </div>
               )}

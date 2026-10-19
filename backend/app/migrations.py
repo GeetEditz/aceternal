@@ -18,6 +18,8 @@ ADDED_COLUMNS = [
     ("task", "mission_id", "VARCHAR"),
     ("mission", "attachments_json", "VARCHAR NOT NULL DEFAULT '[]'"),
     ("inboxmessage", "attachments_json", "VARCHAR NOT NULL DEFAULT '[]'"),
+    ("agent", "workdir", "VARCHAR NOT NULL DEFAULT ''"),
+    ("task", "branch", "VARCHAR"),
 ]
 
 

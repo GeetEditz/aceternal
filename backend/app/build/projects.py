@@ -38,6 +38,9 @@ def remove_aceternal_dir(path: Path) -> None:
     folder = (path / ACETERNAL_DIR).resolve()
     if folder.name == ACETERNAL_DIR and folder.parent == path.resolve() and folder.is_dir():
         shutil.rmtree(folder, ignore_errors=True)
+        from app.build.gitflow import prune
+
+        prune(path.resolve())  # the agents' worktrees lived in there
 
 
 def _register(session: Session, name: str, path: Path) -> Project:

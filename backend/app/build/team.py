@@ -283,11 +283,18 @@ async def submit_review(t: "TeamTools", c: Caller, args: dict[str, Any]) -> str:
         "verdict": "approve" if verdict == "approve" else "reject", "reasons": [note] if note else [],
     })
     if verdict == "approve":
+        # Every finished task's branch goes into main first; a conflict sends that task back.
+        merges = await t.supervisor.merge_mission(c.mission.id)
+        failed = [m for m in merges if not m.ok]
+        if failed:
+            return ("Approved, but " + ", ".join(m.branch for m in failed) + " did not merge into main; those tasks "
+                    "went back to their authors. Review and approve again once they are done.")
         c.mission.approved = True
         c.session.add(c.mission)
         c.session.commit()
         await t.supervisor.begin_wrapup(c.mission.id, "success")
-        return "Approved. The lead now writes the final report; you are done."
+        merged = f" {len(merges)} branch(es) merged into main." if merges else ""
+        return f"Approved.{merged} The lead now writes the final report; you are done."
     lead = lead_of(c.team)
     if lead is not None and lead.id != c.agent.id:
         t.supervisor.deliver(c.session, c.project.id, lead.id, c.agent.id,

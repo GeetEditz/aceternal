@@ -27,7 +27,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from app.build import attachments as atts
-from app.build import board, briefing, vision
+from app.build import board, briefing, gitflow, vision
 from app.build.breaker import FAILED_TURNS, TurnWatch
 from app.build.safety import allowed_tool_rules
 from app.claude_runner import Entry, TurnResult, TurnSpec, find_claude, run_turn
@@ -288,7 +288,9 @@ class AgentSupervisor:
                     listed.append((a, self._sender_name(session, m)))
         if not listed:
             return "", []
-        lines = [f"- {atts.rel_path(a)} (\"{a.name}\", {a.width}x{a.height}, from {who})" for a, who in listed]
+        project = session.get(Project, agent.project_id)
+        where = (lambda a: str(atts.file_of(project, a))) if agent.workdir and project else atts.rel_path
+        lines = [f"- {where(a)} (\"{a.name}\", {a.width}x{a.height}, from {who})" for a, who in listed]
         if can_see is False:
             return ("\n\n" + f"{len(listed)} image(s) were attached, but your model cannot view images:\n"
                     + "\n".join(lines) + "\nAsk the sender to describe what matters in text."), []
@@ -332,8 +334,13 @@ class AgentSupervisor:
             team = team_of(session, project.id)
             mission = session.get(Mission, mission_id) if mission_id else None
             lead, approver = lead_of(team), approver_of(team)
+            workspace = ("You work in your own git worktree on your own branch. When you start a task, Aceternal "
+                         "puts you on a fresh branch for it with the work it depends on merged in; when you mark it "
+                         "done, Aceternal commits your changes; after the final review your branch is merged into "
+                         "main. You may commit yourself (git add / git commit). Never push.") if agent.workdir else ""
             system = "\n\n".join([
                 system_prompt_for(agent, project),
+                *([workspace] if workspace else []),
                 briefing.team_rules(agent, is_lead=lead is not None and lead.id == agent.id,
                                     is_approver=approver is not None and approver.id == agent.id),
                 *([briefing.mission_context(mission, agent, team, briefs_of(mission))] if mission else []),
@@ -374,9 +381,11 @@ class AgentSupervisor:
             if claude_cmd is None and self._runner is run_turn:
                 result = TurnResult(ok=False, error="Claude Code CLI not found on PATH")
             else:
+                root = Path(project.path)
                 spec = TurnSpec(
                     prompt=prompt,
-                    cwd=Path(project.path),
+                    cwd=root / agent.workdir if agent.workdir else root,
+                    add_dirs=[atts.folder(project)] if agent.workdir else [],
                     session_id=agent.session_id,
                     resume=agent.session_started,
                     model=agent.model,
@@ -543,6 +552,8 @@ class AgentSupervisor:
             if change.created or change.old_status != change.new_status:
                 self._stalls[mission.id] = 0
             task = session.get(Task, change.task_id)
+            if task is not None and change.old_status != change.new_status:
+                await self._branch_for(session, task, change)
             if (task is not None and task.mission_id == mission.id and (change.created or change.assignee_changed)
                     and task.assignee_id and task.status == "todo" and not board.waiting_on(session, task)):
                 self.deliver(session, mission.project_id, task.assignee_id, "system",
@@ -565,6 +576,64 @@ class AgentSupervisor:
                                      "Every task of the mission is done. Review the work against the goal, then "
                                      "call submit_review(verdict=\"approve\") or submit_review(verdict=\"changes\", "
                                      "note=what must change).", kind="notice", mission_id=mission.id)
+
+    # -- git: a branch per task, merges into main (Section 14.6) ---------------------------------
+
+    async def _branch_for(self, session: Session, task: Task, change: board.TaskChange) -> None:
+        agent = session.get(Agent, task.assignee_id) if task.assignee_id else None
+        project = session.get(Project, task.project_id)
+        if agent is None or project is None or not agent.workdir:
+            return
+        root = Path(project.path)
+        try:
+            if change.new_status == "doing" and change.old_status == "todo":
+                deps = [d.branch for d in (session.get(Task, i) for i in board.deps_of(task)) if d is not None and d.branch]
+                branch, notes = gitflow.start_task(root, agent.workdir, agent.name, agent.id, board.ref(task), deps)
+                task.branch = branch
+                session.add(task)
+                session.commit()
+                if notes:
+                    self.deliver(session, project.id, agent.id, "system",
+                                 f"You are on branch {branch} for {board.ref(task)}, but Aceternal " + "; ".join(notes)
+                                 + ". Merge it yourself (git merge <branch>) or ask its author.", kind="notice",
+                                 mission_id=task.mission_id, wake=False)
+            elif change.new_status == "done" and task.branch:
+                gitflow.finish_task(root, agent.workdir, agent.name, board.ref(task), task.title)
+        except gitflow.GitError as exc:
+            self.deliver(session, project.id, agent.id, "system", f"Git problem on {board.ref(task)}: {exc}",
+                         kind="notice", mission_id=task.mission_id, wake=False)
+
+    async def merge_mission(self, mission_id: str) -> list[gitflow.MergeResult]:
+        """Merge every finished task branch into main, in task order. Conflicts reopen the task."""
+        out: list[gitflow.MergeResult] = []
+        with Session(get_engine(), expire_on_commit=False) as session:
+            mission = session.get(Mission, mission_id)
+            assert mission is not None
+            project = session.get(Project, mission.project_id)
+            assert project is not None
+            root = Path(project.path)
+            if not gitflow.is_repo(root):
+                return out
+            tasks = sorted((t for t in self._mission_tasks(session, mission) if t.branch and t.status == "done"),
+                           key=lambda t: t.number)
+            for t in tasks:
+                author = session.get(Agent, t.assignee_id) if t.assignee_id else None
+                result = gitflow.merge_into_main(root, t.branch, f"Merge {board.ref(t)}: {t.title}")  # type: ignore[arg-type]
+                out.append(result)
+                await broadcaster.emit(project.run_id, "merge_completed", {
+                    "task_id": t.id, "ref": board.ref(t), "branch": t.branch, "agent": author.ref() if author else None,
+                    "ok": result.ok, "conflicts": result.conflicts, "detail": result.detail,
+                })
+                if not result.ok:
+                    await board.update(session, t, actor="system", status="doing",
+                                       note=f"merge into main failed: {', '.join(result.conflicts) or result.detail}")
+                    if author is not None:
+                        self.deliver(session, project.id, author.id, "system",
+                                     f"Your branch {t.branch} for {board.ref(t)} does not merge into main"
+                                     + (f": conflicts in {', '.join(result.conflicts)}" if result.conflicts else f": {result.detail}")
+                                     + ". Run `git merge main` in your worktree, resolve the conflicts, commit, and mark "
+                                       f"{board.ref(t)} done again.", kind="notice", mission_id=mission_id)
+        return out
 
     # -- missions ---------------------------------------------------------------------------
 
