@@ -352,12 +352,20 @@ async def start_preview(t: "TeamTools", c: Caller, args: dict[str, Any]) -> str:
         raise ToolError("port must be a number") from exc
     if port is not None and not 1024 <= port <= 65535:
         raise ToolError("port must be between 1024 and 65535")
-    decision = await t.supervisor.approvals.request(c.agent.id, "Preview", {
-        "command": command, "description": f"Start a dev server for the preview{f' on port {port}' if port else ''}"})
-    if decision.get("behavior") != "allow":
-        raise ToolError(str(decision.get("message") or "the manager did not allow this preview"))
+    from app.build.localhost import localize
+
     root = Path(c.project.path)
     cwd = root / c.agent.workdir if c.agent.workdir else root
+    # Reachable only from this computer: bind to 127.0.0.1 (or warn the manager if we can't).
+    local = localize(command, cwd)
+    request: dict[str, Any] = {"command": local.command,
+                               "description": f"Start a dev server for the preview{f' on port {port}' if port else ''}"}
+    if local.warning:
+        request["warning"] = local.warning
+    decision = await t.supervisor.approvals.request(c.agent.id, "Preview", request)
+    if decision.get("behavior") != "allow":
+        raise ToolError(str(decision.get("message") or "the manager did not allow this preview"))
+    command = local.command
     p = await t.supervisor.previews.start(project_id=c.project.id, run_id=c.project.run_id, agent=c.agent.ref(),
                                           command=command, cwd=cwd, port=port)
     if p.status == "failed":

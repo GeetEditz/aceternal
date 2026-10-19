@@ -53,7 +53,7 @@ export interface CodeBranch {
 }
 export interface CodeCommit { sha: string; short: string; author: string; date: string; subject: string; files: number; additions: number; deletions: number }
 export interface DiffFile { path: string; old_path: string; status: "added" | "deleted" | "modified" | "renamed"; additions: number; deletions: number; binary: boolean; patch: string }
-export interface PreviewInfo { id: string; agent: AgentRef; command: string; port: number | null; url: string | null; status: "starting" | "ready" | "stopped" | "failed"; started_at: number }
+export interface PreviewInfo { id: string; agent: AgentRef; command: string; port: number | null; url: string | null; status: "starting" | "ready" | "stopped" | "failed"; started_at: number; exposed: boolean }
 
 const qs = (params: Record<string, string | undefined | null>) => {
   const q = new URLSearchParams();
@@ -112,6 +112,8 @@ export interface PendingApproval {
   tool: string;
   action: string;
   reason: string;
+  /** e.g. a preview that may be reachable from other computers. */
+  warning: string | null;
 }
 
 export interface DirListing {

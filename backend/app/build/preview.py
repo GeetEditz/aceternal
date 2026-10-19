@@ -68,13 +68,15 @@ class Preview:
     port: int | None
     url: str | None = None
     status: str = "starting"  # starting | ready | stopped | failed
+    # Answers on this computer's network address too (not only 127.0.0.1)?
+    exposed: bool = False
     started_at: float = field(default_factory=time.time)
     log: list[str] = field(default_factory=list)
     proc: subprocess.Popen[bytes] | None = field(default=None, repr=False)
 
     def view(self) -> dict[str, Any]:
         return {"id": self.id, "agent": self.agent, "command": self.command, "port": self.port, "url": self.url,
-                "status": self.status, "started_at": self.started_at}
+                "status": self.status, "started_at": self.started_at, "exposed": self.exposed}
 
 
 class PreviewManager:
@@ -90,6 +92,7 @@ class PreviewManager:
         for old in [p for p in self.for_project(project_id) if p.agent["id"] == agent["id"] and p.status in ("starting", "ready")]:
             await self.stop(old.id, "replaced by a new preview")
         env = dict(os.environ)
+        env["HOST"] = "127.0.0.1"  # dev servers that read HOST stay on this computer
         if port:
             env["PORT"] = str(port)  # many dev servers read it
         p = Preview(id=uuid.uuid4().hex[:10], project_id=project_id, run_id=run_id, agent=agent, command=command,
@@ -126,8 +129,11 @@ class PreviewManager:
         deadline = time.monotonic() + READY_TIMEOUT_S
         while time.monotonic() < deadline and p.status == "starting":
             if p.port and await asyncio.to_thread(port_open, p.port):
+                from app.build.localhost import reachable_from_network
+
                 p.status = "ready"
                 p.url = f"http://localhost:{p.port}"
+                p.exposed = await asyncio.to_thread(reachable_from_network, p.port)
                 await broadcaster.emit(p.run_id, "preview_ready", {"agent": p.agent, "url": p.url, "command": p.command})
                 return
             if p.proc is not None and p.proc.poll() is not None:

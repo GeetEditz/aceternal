@@ -50,11 +50,12 @@ class Pending:
     action: str
     reason: str
     asked_at: float
-    future: "asyncio.Future[str]" = field(repr=False)
+    warning: str | None = None
+    future: "asyncio.Future[str]" = field(default=None, repr=False)  # type: ignore[assignment]
 
     def view(self, agent: Agent | None) -> dict[str, Any]:
         return {"id": self.id, "agent": agent.ref() if agent else None, "tool": self.tool,
-                "action": self.action, "reason": self.reason}
+                "action": self.action, "reason": self.reason, "warning": self.warning}
 
 
 class ApprovalCenter:
@@ -85,11 +86,14 @@ class ApprovalCenter:
             return {"behavior": "allow", "updatedInput": tool_input}
 
         loop = asyncio.get_running_loop()
+        warning = tool_input.get("warning") if isinstance(tool_input.get("warning"), str) else None
         pending = Pending(id=uuid.uuid4().hex[:10], agent_id=agent_id, project_id=project.id, tool=tool,
-                          action=action, reason=reason, asked_at=loop.time(), future=loop.create_future())
+                          action=action, reason=reason, asked_at=loop.time(), warning=warning,
+                          future=loop.create_future())
         self._pending[pending.id] = pending
+        reason_text = (reason or f"{tool} needs approval") + (f" WARNING: {warning}" if warning else "")
         await broadcaster.emit(project.run_id, "approval_request",
-                               {"agent": agent.ref(), "action": action, "reason": reason or f"{tool} needs approval"})
+                               {"agent": agent.ref(), "action": action, "reason": reason_text})
         await self._emit_entry(project, agent, f"waiting for your approval: {action}",
                                data={"approval": pending.id})
         try:

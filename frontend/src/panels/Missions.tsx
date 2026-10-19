@@ -352,6 +352,11 @@ export function ApprovalDialog({ pending, onDecide }: { pending: PendingApproval
             </DialogHeader>
             <pre className="overflow-x-auto rounded-md border bg-surface px-3 py-2 font-mono text-xs whitespace-pre-wrap break-all">{first.action}</pre>
             {first.reason && <p className="text-sm text-muted-foreground">{first.reason}</p>}
+            {first.warning && (
+              <p className="flex gap-2 rounded-md border border-status-blocked/50 bg-status-blocked/5 px-3 py-2 text-sm text-status-blocked" role="alert">
+                <ShieldAlert className="mt-0.5 size-4 shrink-0" /> {first.warning}
+              </p>
+            )}
             {pending.length > 1 && <p className="text-xs text-muted-foreground">{pending.length - 1} more waiting after this one.</p>}
             <DialogFooter className="gap-2 sm:justify-between">
               <Button variant="ghost" onClick={() => onDecide(first.id, "always")}>Always allow for this project</Button>

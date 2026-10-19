@@ -22,6 +22,11 @@ export function PreviewBar({ projectId, events }: { projectId: string; events: A
             <span className="size-1.5 rounded-full" style={{ backgroundColor: roleColor(p.agent.role) }} /> {p.agent.name}
           </span>
           <span className="min-w-0 truncate font-mono text-muted-foreground" title={p.command}>{p.url}</span>
+          {p.exposed ? (
+            <span className="shrink-0 text-status-blocked" title="It also answers on this computer's network address">reachable from your network</span>
+          ) : (
+            <span className="shrink-0 text-muted-foreground">this computer only</span>
+          )}
           <div className="ml-auto flex shrink-0 gap-1">
             <Button size="xs" asChild>
               <a href={p.url!} target="_blank" rel="noreferrer noopener"><ExternalLink /> Open preview</a>
