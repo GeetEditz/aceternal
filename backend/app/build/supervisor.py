@@ -17,6 +17,7 @@ channel (live session view, history, replay).
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import secrets
@@ -27,7 +28,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from app.build import attachments as atts
-from app.build import board, briefing, gitflow, vision
+from app.build import board, briefing, gitflow, ollama_mem, vision
 from app.build.breaker import FAILED_TURNS, TurnWatch
 from app.build.safety import allowed_tool_rules
 from app.claude_runner import Entry, TurnResult, TurnSpec, find_claude, run_turn
@@ -96,6 +97,8 @@ class AgentSupervisor:
         self._workers: dict[str, asyncio.Task[None]] = {}
         self._cancel: dict[str, asyncio.Event] = {}
         self._slots = asyncio.Semaphore(max_concurrent or get_settings().max_concurrent_agents)
+        # Local models share this PC's memory: one Ollama agent at a time (they queue).
+        self._ollama_slots = asyncio.Semaphore(get_settings().max_concurrent_ollama_agents)
         self._gates: dict[str, asyncio.Event] = {}  # mission id -> set while not paused
         self._tokens: dict[str, str] = {}  # MCP token -> agent id
         self._token_of: dict[str, str] = {}
@@ -256,10 +259,22 @@ class AgentSupervisor:
                     continue
                 if mission.status == "wrapping_up" and agent.role != "ace":
                     return  # only the lead's summary turn runs now; the mail stays for later
-            if self._slots.locked():
-                await self._emit(project, agent, {"kind": "system", "text": "queued: waiting for a free slot",
-                                                  "data": {"queued": True}})
-            async with self._slots:
+            local = agent.engine == "ollama"
+            async with contextlib.AsyncExitStack() as stack:
+                if local:
+                    if self._ollama_slots.locked():
+                        await self._emit(project, agent, {"kind": "system", "data": {"queued": True},
+                                                          "text": "queued: another Ollama agent is running (one at a time)"})
+                    await stack.enter_async_context(self._ollama_slots)
+                    problem = await ollama_mem.prepare(agent.model)
+                    if problem:
+                        # Not enough memory now: don't start (that is how a PC runs out of memory).
+                        await self._hold(agent_id, "pause", problem, mission_id)
+                        return
+                if self._slots.locked():
+                    await self._emit(project, agent, {"kind": "system", "text": "queued: waiting for a free slot",
+                                                      "data": {"queued": True}})
+                await stack.enter_async_context(self._slots)
                 with Session(get_engine(), expire_on_commit=False) as session:
                     current = session.get(Mission, mission_id) if mission_id else None
                     if current is not None and current.status == "paused":
@@ -270,6 +285,8 @@ class AgentSupervisor:
                 if not messages:
                     continue
                 await self._turn(agent_id, messages, mission_id)
+                if local:
+                    await ollama_mem.keep_alive_short(agent.model)  # leaves memory soon when idle
             if mission_id:
                 await self._after_turn(agent_id, mission_id)
 

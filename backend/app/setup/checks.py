@@ -78,31 +78,44 @@ OLLAMA_INSTALL: dict[OS, list[dict[str, str]]] = {
 # best-fit first; qwen2.5-coder (32K max) is kept only as a small-machine fallback.
 # Sizes/contexts verified on ollama.com/library (2026-10).
 RECOMMENDED_MODELS: list[dict[str, Any]] = [
-    {"name": "muse-glimmer", "size": "18 GB", "ram": "24 GB VRAM or 32 GB+ unified memory", "context": "128K",
+    {"name": "qwen3:8b", "size": "5.2 GB", "size_gb": 5.2, "ram": "8 GB+ RAM, or a 6-8 GB GPU", "context": "40K",
+     "note": "Small model with real tool calling: the best fit for laptops. Set a 16K+ context in Ollama.",
+     "badges": ["tools", "thinking"]},
+    {"name": "qwen3:4b", "size": "2.6 GB", "size_gb": 2.6, "ram": "6 GB+ RAM, or a 4 GB GPU", "context": "40K",
+     "note": "Smallest model that can still call tools; quick, but weaker on bigger tasks.", "badges": ["tools", "thinking"]},
+    {"name": "muse-glimmer", "size": "18 GB", "size_gb": 18.2, "ram": "24 GB VRAM or 32 GB+ unified memory", "context": "128K",
      "note": "Meta's open agent model (Apache 2.0): tuned for tool use and long tasks; Ollama lists Claude Code support.",
      "badges": ["tools", "thinking", "vision"],
      # Not stated on ollama.com ("latest release"); 0.32.7 is the reported first version.
      "min_ollama": "0.32.7",
      "mac_name": "muse-glimmer:30b-mlx", "mac_size": "19 GB"},
-    {"name": "gpt-oss:20b", "size": "14 GB", "ram": "16 GB+ RAM", "context": "128K",
+    {"name": "gpt-oss:20b", "size": "14 GB", "size_gb": 14.0, "ram": "16 GB+ RAM", "context": "128K",
      "note": "Enough context for Claude Code, good balance of quality and speed.", "badges": ["tools", "thinking"]},
-    {"name": "qwen3-coder:30b", "size": "19 GB", "ram": "24-32 GB RAM or a strong GPU", "context": "256K",
+    {"name": "qwen3-coder:30b", "size": "19 GB", "size_gb": 19.0, "ram": "24-32 GB RAM or a strong GPU", "context": "256K",
      "note": "Strong local coder; needs a powerful machine.", "badges": ["tools"]},
-    {"name": "qwen2.5-coder:7b", "size": "4.7 GB", "ram": "8 GB+ RAM", "context": "32K",
-     "note": "Small machines only: below the 64K context Claude Code needs, so turns may be very slow or time out.",
+    {"name": "qwen2.5-coder:7b", "size": "4.7 GB", "size_gb": 4.7, "ram": "8 GB+ RAM", "context": "32K",
+     "note": "Not recommended: in our tests it wrote tool calls as text instead of making them, so it cannot work.",
      "badges": ["tools"]},
 ]
 
 
-def recommended_models(os_name: OS) -> list[dict[str, Any]]:
-    """Per-OS tags: on Apple Silicon Muse Glimmer runs fastest on Ollama's MLX engine."""
+def recommended_models(os_name: OS, mem: "hardware.Memory | None" = None) -> list[dict[str, Any]]:
+    """Per-OS tags (on Apple Silicon Muse Glimmer runs fastest on Ollama's MLX engine), each marked
+    by how well it fits this PC's RAM / GPU memory; the best fits come first."""
+    from app import hardware
+
+    m_ = mem or hardware.memory()
+    order = {"fast": 0, "ok": 1, "tight": 2, "too_large": 3}
     out = []
     for m in RECOMMENDED_MODELS:
         item = {k: v for k, v in m.items() if k not in ("mac_name", "mac_size")}
         if os_name == "macos" and "mac_name" in m:
             item["name"], item["size"] = m["mac_name"], m["mac_size"]
             item["note"] += " Uses Ollama's MLX engine on Apple Silicon."
+        f = hardware.fit(float(m["size_gb"]), m_)
+        item["fit"], item["fit_label"] = f, hardware.FIT_LABEL[f]
         out.append(item)
+    out.sort(key=lambda x: order[x["fit"]])
     return out
 
 
@@ -174,7 +187,15 @@ async def list_models(env: SetupEnv) -> dict[str, Any]:
             models = res.json().get("models", [])
     except (httpx.HTTPError, ValueError):
         return {"status": "error", "models": [], "detail": "Ollama is not reachable"}
-    items = [{"name": m.get("name") or m.get("model"), "size": m.get("size")} for m in models]
+    from app import hardware
+
+    mem = hardware.memory()
+    items = []
+    for m in models:
+        size_gb = float(m.get("size") or 0) / 1e9
+        f = hardware.fit(size_gb, mem) if size_gb else "ok"
+        items.append({"name": m.get("name") or m.get("model"), "size": m.get("size"), "fit": f,
+                      "fit_label": hardware.FIT_LABEL[f]})
     return {"status": "ok" if items else "missing", "models": items,
             "detail": f"{len(items)} model(s) downloaded" if items else "No models downloaded yet"}
 

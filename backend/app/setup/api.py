@@ -63,7 +63,15 @@ def setup_info() -> dict[str, Any]:
         "ollama_install": checks.OLLAMA_INSTALL[os_name],
         "ollama_min_version": get_settings().ollama_min_version,
         "recommended_models": checks.recommended_models(os_name),
+        "memory": _memory_view(),
     }
+
+
+def _memory_view() -> dict[str, Any]:
+    from app import hardware
+
+    m = hardware.memory()
+    return {"ram_gb": round(m.ram_total_gb, 1), "vram_gb": round(m.vram_total_gb, 1), "unified": m.unified}
 
 
 @router.get("/setup/cli")

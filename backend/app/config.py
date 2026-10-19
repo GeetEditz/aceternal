@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     projects_dir: Path = Path.home() / "AceternalProjects"
     # Max agents running a turn at the same time (laptop + usage limits).
     max_concurrent_agents: int = 3
+    # Ollama agents at the same time (local models share this PC's memory).
+    max_concurrent_ollama_agents: int = 1
     # Path to the Claude Code CLI; empty = look it up on PATH.
     claude_bin: str = ""
     # Where agents reach this backend (the team MCP server lives at /mcp/team/...).

@@ -10,13 +10,25 @@ export interface InstallStep {
   url?: string;
 }
 
+export type ModelFit = "fast" | "ok" | "tight" | "too_large";
+
+/** How well a model fits this PC, as a small coloured label (text plus icon tone, never colour alone). */
+export const FIT_TONE: Record<ModelFit, string> = {
+  fast: "text-status-done",
+  ok: "text-muted-foreground",
+  tight: "text-status-tool",
+  too_large: "text-status-blocked",
+};
+
 export interface SetupInfo {
   os: "windows" | "macos" | "linux";
   claude_install: InstallStep[];
   claude_login: InstallStep;
   ollama_install: InstallStep[];
   ollama_min_version: string;
-  recommended_models: { name: string; size: string; ram: string; context: string; note: string; badges?: string[]; min_ollama?: string }[];
+  recommended_models: { name: string; size: string; ram: string; context: string; note: string; badges?: string[]; min_ollama?: string; fit?: ModelFit; fit_label?: string }[];
+  /** This PC: total RAM and GPU memory (GB). */
+  memory?: { ram_gb: number; vram_gb: number; unified: boolean };
 }
 
 let infoCache: Promise<SetupInfo> | null = null;

@@ -196,7 +196,14 @@ def test_muse_glimmer_is_recommended_with_per_os_tag(monkeypatch: pytest.MonkeyP
     assert win["muse-glimmer"]["min_ollama"] == "0.32.7"
     assert "muse-glimmer:30b-mlx" in mac and "muse-glimmer" not in mac
     assert "mac_name" not in win["muse-glimmer"]
-    assert list(win)[0] == "muse-glimmer" and list(win)[-1] == "qwen2.5-coder:7b"
+    # Sorted by how well each model fits the PC: a big workstation gets the big models first.
+    from app import hardware
+
+    big = hardware.Memory(ram_total_gb=64, ram_free_gb=50, vram_total_gb=24, vram_free_gb=23, unified=False)
+    order = [m["fit"] for m in checks.recommended_models("windows", big)]
+    rank = {"fast": 0, "ok": 1, "tight": 2, "too_large": 3}
+    assert [rank[f] for f in order] == sorted(rank[f] for f in order)
+    assert {m["name"]: m["fit"] for m in checks.recommended_models("windows", big)}["muse-glimmer"] == "fast"
 
 
 def test_broken_ollama_install_fails_fast_with_its_error(client: TestClient, setup_env: Callable[..., None]) -> None:

@@ -7,12 +7,12 @@ import { CodeBox } from "@/components/CodeBox";
 import { Button } from "@/components/ui/button";
 import { NextDotFillButton } from "@/components/microkit/next-dot-fill-button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { BackLink, InstallSteps, OS_NAME, useSetupInfo, type SetupInfo } from "./SetupPages";
+import { BackLink, FIT_TONE, InstallSteps, OS_NAME, useSetupInfo, type ModelFit, type SetupInfo } from "./SetupPages";
 import { Step } from "./Step";
 import { getJson, useCheck, type CheckResult } from "./useCheck";
 
 interface ModelsResult extends CheckResult {
-  models: { name: string; size: number | null }[];
+  models: { name: string; size: number | null; fit?: ModelFit; fit_label?: string }[];
 }
 
 interface PullState {
@@ -82,6 +82,11 @@ function RecommendedModels({
   return (
     <div className="grid gap-3">
       <p>{intro}</p>
+      {info.memory && (
+        <p className="text-xs text-muted-foreground">
+          This PC: {info.memory.ram_gb} GB RAM{info.memory.unified ? " (shared with the GPU)" : info.memory.vram_gb ? ` + ${info.memory.vram_gb} GB GPU memory` : ", no separate GPU"}. Models are sorted by how well they fit.
+        </p>
+      )}
       {info.recommended_models.filter((m) => !have.includes(m.name) && !have.includes(`${m.name}:latest`)).map((m) => {
         const pull = pulls[m.name];
         const busy = pull && !pull.done && !pull.error;
@@ -96,7 +101,10 @@ function RecommendedModels({
               {m.badges?.map((b) => (
                 <span key={b} className="rounded-sm border px-1.5 text-[11px] text-muted-foreground">{b}</span>
               ))}
-              {supported ? (
+              {m.fit && <span className={`text-xs font-medium ${FIT_TONE[m.fit]}`}>{m.fit_label}</span>}
+              {m.fit === "too_large" ? (
+                <span className="ml-auto text-xs text-muted-foreground">Not offered: it would not fit in memory</span>
+              ) : supported ? (
                 <Button size="sm" className="ml-auto" disabled={busy || pull?.done} onClick={() => start(m.name)}>
                   <Download /> {pull?.done ? "Downloaded" : busy ? "Downloading…" : "Download"}
                 </Button>
@@ -213,6 +221,7 @@ export function OllamaChecklist() {
                     <SelectItem key={m.name} value={m.name}>
                       <span className="font-mono">{m.name}</span>
                       <span className="text-xs text-muted-foreground">{gb(m.size)}</span>
+                      {m.fit && m.fit !== "ok" && <span className={`text-xs ${FIT_TONE[m.fit]}`}>· {m.fit_label}</span>}
                     </SelectItem>
                   ))}
                 </SelectContent>
