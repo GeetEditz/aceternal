@@ -35,9 +35,6 @@ hand work to each other and ask before running anything outside the safe list.
 Every agent is a [Claude Code](https://code.claude.com) session, powered by your Claude subscription or by a free
 local model through [Ollama](https://ollama.com).
 
-It is a college project for *Software Engineering and Modelling*, on the topic *"Implementing Multi-Agent
-Collaboration for Software Development and Testing"*.
-
 ## Features
 
 ### One goal, a whole team
