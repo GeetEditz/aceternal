@@ -1,47 +1,82 @@
-# Aceternal
+<div align="center">
 
-**A team of AI agents that builds software on your computer, shown as a live 3D office.**
+<img src="docs/assets/readme/logo.svg" alt="Aceternal logo" width="96" height="96" />
 
-You open a project, hire a team led by **Ace**, and give them a mission. Ace plans the tasks, the agents hand work
-to each other, and you watch it happen: who is typing, who is thinking, and who is knocking on your door for
-permission to run a command.
+### Aceternal
 
-Every agent is a [Claude Code](https://code.claude.com) session, powered either by your Claude subscription or by a
-free local model through [Ollama](https://ollama.com).
+<h4>Hire a team of AI agents. Watch them build.</h4>
 
-Aceternal is a college project for *Software Engineering and Modelling*, on the topic *"Implementing Multi-Agent
+<p>A multi-agent software team that works on your computer, shown as a live 3D office.</p>
+
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-0B1A33?style=flat&logo=python&logoColor=white)
+![Node 20+](https://img.shields.io/badge/node-20%2B-0B1A33?style=flat&logo=nodedotjs&logoColor=white)
+![React 18](https://img.shields.io/badge/react-18-0B1A33?style=flat&logo=react&logoColor=white)
+![FastAPI](https://img.shields.io/badge/backend-FastAPI-0B1A33?style=flat&logo=fastapi&logoColor=white)
+![Claude or Ollama](https://img.shields.io/badge/engine-Claude%20%7C%20Ollama-2563EB?style=flat)
+
+<br />
+
+[**Get started**](#install) &nbsp;&bull;&nbsp; [Features](#features) &nbsp;&bull;&nbsp; [Documentation](#documentation) &nbsp;&bull;&nbsp; [Safety](#safety)
+
+<br />
+
+<img src="docs/assets/readme/office.jpg" alt="The Aceternal office with a team of five agents at their desks" width="100%" />
+
+</div>
+
+<br />
+
+## Why Aceternal
+
+AI coding agents usually work as lines of text in a terminal. With several of them, it is hard to see who is doing
+what, who is stuck and who needs you. Aceternal puts the team in one office: **Ace** leads, the others take tasks,
+hand work to each other and ask before running anything outside the safe list.
+
+Every agent is a [Claude Code](https://code.claude.com) session, powered by your Claude subscription or by a free
+local model through [Ollama](https://ollama.com).
+
+It is a college project for *Software Engineering and Modelling*, on the topic *"Implementing Multi-Agent
 Collaboration for Software Development and Testing"*.
-
-## Project status
-
-| Area | State |
-|---|---|
-| Build Mode: agents, missions, task board, approvals, git branches, code view, previews | Working |
-| 3D office: Open Studio and the Waterfall Tower | Working |
-| Claude and Ollama engines, mixed teams | Working (see [local model findings](docs/results/ollama-findings.md)) |
-| Scripted fake runs, Race and Replay (no LLM calls) | Working |
-| Experiment Mode: LangGraph pipelines, Docker sandbox, benchmarks, metrics comparison | **Planned, not built yet** |
-
-The goal of Experiment Mode is to measure whether **Waterfall** or **Agile** produces better software with the same
-AI team. The design is in [ACETERNAL_SPEC.md](ACETERNAL_SPEC.md).
 
 ## Features
 
-- **Missions.** Write one goal, adjust each agent's instructions, and choose Free, Agile or Waterfall. Ace creates
-  tasks with owners and dependencies, and the mission ends with a review and a final report.
-- **Team communication.** Agents send messages, update the task board, request reviews and keep memory notes
-  through a team MCP server served by the backend.
-- **Git branch per agent.** Agents work in separate worktrees. Approved work is merged into `main`, and conflicts go
-  back to the author.
-- **Approvals.** Commands outside the safe list wait for you to approve or deny them.
-- **Circuit breaker.** An agent that loops or keeps failing is steered, then paused, then stopped.
-- **Live view.** Streamed replies, each agent's session, a metrics HUD, and a read-only code view with diffs.
-- **Previews.** Agents can start a dev server (with your approval) that you open from the app.
-- **Images.** Paste or drop screenshots and mockups into a message or mission brief.
-- **Local models.** A setup checklist rates Ollama models against your hardware and guards against running out of
-  memory.
+### One goal, a whole team
 
-## Requirements
+Write a mission, brief each agent and choose Free, Agile or Waterfall. Ace turns it into tasks with owners and dependencies.
+
+<img src="docs/assets/readme/mission.jpg" alt="New mission panel with process models and per-agent instructions" width="100%" />
+
+### One board for every task
+
+Agents move their own tasks, and you can drag cards or add your own.
+
+<img src="docs/assets/readme/tasks.jpg" alt="Task board with To do, Doing and Done columns" width="100%" />
+
+### Watch the work happen
+
+Replies stream into the Live Feed while the HUD tracks phase, tests, bugs and time. *The picture shows a scripted simulation.*
+
+<img src="docs/assets/readme/agile.jpg" alt="Open Studio during an Agile simulation with the Live Feed" width="100%" />
+
+### Waterfall becomes a tower
+
+Each phase gets its own floor, and work passes down from one to the next. *The picture shows a scripted simulation.*
+
+<img src="docs/assets/readme/tower.jpg" alt="The Waterfall Tower with one agent per floor" width="100%" />
+
+### And more
+
+- **A git branch per agent.** Approved work is merged into `main`; conflicts go back to the author.
+- **Approvals.** Commands outside the safe list wait for you.
+- **Circuit breaker.** A looping agent is steered, then paused, then stopped.
+- **Code view.** Read-only file tree and diffs for every branch.
+- **Previews.** Open the dev server an agent started.
+- **Images.** Paste screenshots and mockups into messages and mission briefs.
+- **Local models.** Ollama models are rated against your hardware, with memory protection.
+
+## Install
+
+### Requirements
 
 | Tool | Version | Needed for |
 |---|---|---|
@@ -53,7 +88,7 @@ AI team. The design is in [ACETERNAL_SPEC.md](ACETERNAL_SPEC.md).
 
 You do **not** need a Claude subscription to use local models, but you do need the Claude Code CLI installed.
 
-## Quick start
+### Run it
 
 ```bash
 git clone https://github.com/GeetEditz/aceternal.git
@@ -91,7 +126,7 @@ npm run dev
 
 **3. Open http://localhost:5173**
 
-### Your first mission
+#### Your first mission
 
 1. Choose an engine (Claude Code or Ollama) and pass the setup checks.
 2. Create a new project, or open an existing folder.
@@ -99,7 +134,7 @@ npm run dev
 4. Click **New mission**, write the goal, pick a process and start.
 5. Answer approval requests as they appear.
 
-### Single-server mode
+#### Single-server mode
 
 To serve the app from the backend alone:
 
@@ -225,6 +260,29 @@ npm run typecheck
 
 The database schema still changes during development. If the backend fails to start after an update, delete
 `backend/aceternal.db`; it is recreated automatically. This erases saved run history, agents and missions.
+
+## Project status
+
+| Area | State |
+|---|---|
+| Build Mode: agents, missions, task board, approvals, git branches, code view, previews | Working |
+| 3D office: Open Studio and the Waterfall Tower | Working |
+| Claude and Ollama engines, mixed teams | Working (see [local model findings](docs/results/ollama-findings.md)) |
+| Scripted fake runs, Race and Replay (no LLM calls) | Working |
+| Experiment Mode: LangGraph pipelines, Docker sandbox, benchmarks, metrics comparison | **Planned, not built yet** |
+
+The goal of Experiment Mode is to measure whether **Waterfall** or **Agile** produces better software with the same
+AI team. The design is in [ACETERNAL_SPEC.md](ACETERNAL_SPEC.md).
+
+## Documentation
+
+| Document | Start here when you need |
+| :-- | :-- |
+| [**Build specification**](ACETERNAL_SPEC.md) | The full design, including what is planned |
+| [**Local model findings**](docs/results/ollama-findings.md) | Which Ollama models work, and what broke |
+| [**Safety policy**](backend/app/build/safety.py) | The exact safe and denied commands |
+| [**Settings**](.env.example) | Every configuration option |
+| [**Credits**](CREDITS.md) | Asset and component sources and licences |
 
 ## Credits
 
