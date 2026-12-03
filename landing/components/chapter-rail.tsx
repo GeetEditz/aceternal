@@ -140,14 +140,17 @@ export function ChapterRail({
 
     const targets = () => {
       const vh = innerHeight;
+      const max = document.documentElement.scrollHeight - vh;
       const t = chapters.map((c, i) => {
         if (i === 0) return 1;
-        const y = c.el.getBoundingClientRect().top;
-        // Starts as the section's top enters the bottom of the screen, lands as it nears the top.
-        const v = clamp((vh - y) / (vh * 0.85));
+        // In scroll position: starts as the section's top enters the bottom of the screen and lands
+        // as it nears the top; sections near the end land by the time the page can't scroll further.
+        const at = c.el.getBoundingClientRect().top + scrollY;
+        const start = at - vh;
+        const end = Math.max(Math.min(at - vh * 0.15, max), start + 1);
+        const v = clamp((scrollY - start) / (end - start));
         return reduce ? (v > 0.5 ? 1 : 0) : v;
       });
-      const max = document.documentElement.scrollHeight - vh;
       return { t, p: max > 0 ? clamp(scrollY / max) : 0 };
     };
 
