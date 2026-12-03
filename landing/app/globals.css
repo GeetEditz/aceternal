@@ -1,0 +1,240 @@
+@import "tailwindcss";
+
+/* Black and white. The type does the work; colour only appears inside the screenshots. */
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --ease-snap: cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+@layer base {
+  html {
+    @apply bg-black font-sans text-white antialiased;
+    scroll-behavior: smooth;
+    scroll-padding-top: 6rem;
+    scrollbar-width: none;
+  }
+  html::-webkit-scrollbar {
+    display: none;
+  }
+  body {
+    overflow-x: clip;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+  }
+  code {
+    @apply rounded-[5px] bg-neutral-500/20 px-1.5 py-px font-mono text-[0.88em];
+  }
+}
+
+/* Small mono label above each heading. */
+@utility label {
+  @apply font-mono text-xs font-medium tracking-[0.2em] uppercase opacity-55;
+}
+
+/* Reading styles for the docs article. */
+.docs p,
+.docs ul,
+.docs ol,
+.docs dl {
+  margin: 1em 0;
+}
+.docs ul,
+.docs ol {
+  padding-left: 1.3em;
+}
+.docs ul {
+  list-style: disc;
+}
+.docs ol {
+  list-style: decimal;
+}
+.docs li {
+  margin: 0.4em 0;
+  padding-left: 0.2em;
+}
+.docs li::marker {
+  color: var(--color-neutral-500);
+}
+.docs h3 {
+  margin: 2em 0 0.6em;
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: #fff;
+}
+.docs b {
+  color: #fff;
+  font-weight: 600;
+}
+.docs a:not([class]) {
+  color: #fff;
+  text-decoration: underline;
+  text-decoration-color: var(--color-neutral-600);
+  text-underline-offset: 4px;
+  transition: text-decoration-color 0.2s;
+}
+.docs a:not([class]):hover {
+  text-decoration-color: #fff;
+}
+.docs dt {
+  margin-top: 1.4em;
+  font-weight: 700;
+  color: #fff;
+}
+.docs dd {
+  margin: 0.3em 0 0;
+}
+
+/* A label that rolls up to a second label on hover or keyboard focus. */
+.swap {
+  display: grid;
+  overflow: hidden;
+}
+.swap > span {
+  grid-area: 1 / 1;
+  transition:
+    transform 0.35s var(--ease-snap),
+    opacity 0.35s;
+}
+.swap > span + span {
+  transform: translateY(100%);
+  opacity: 0;
+}
+:is(.group:hover, .group:focus-visible) .swap > span:first-child {
+  transform: translateY(-100%);
+  opacity: 0;
+}
+:is(.group:hover, .group:focus-visible) .swap > span + span {
+  transform: none;
+  opacity: 1;
+}
+
+/* Typewriter cursor after the headline's last word. */
+.caret {
+  display: inline-block;
+  width: 0.075em;
+  height: 0.74em;
+  margin-left: 0.05em;
+  vertical-align: -0.02em;
+  background: #fff;
+}
+.caret-blink {
+  animation: caret-blink 1.05s step-end infinite;
+}
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* One letter of a chapter title in the right-hand stack (components/chapter-rail.tsx). */
+.chapter-letter {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  white-space: pre;
+  color: #fff;
+  will-change: transform, opacity;
+}
+
+/* Screenshots stay grey until you look at them. */
+.shot img {
+  filter: grayscale(1) contrast(1.05);
+  transition: filter 0.6s ease;
+}
+.shot:hover img,
+.shot:focus-within img {
+  filter: none;
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(105%);
+  }
+}
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes blink {
+  50% {
+    opacity: 0.15;
+  }
+}
+@keyframes slide {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes feed-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+.animate-rise {
+  animation: rise 1s var(--ease-snap) both;
+}
+.animate-fade-up {
+  animation: fade-up 0.9s ease both;
+}
+.animate-blink {
+  animation: blink 1.4s infinite;
+}
+.animate-slide {
+  animation: slide 40s linear infinite;
+}
+.animate-feed-in {
+  animation: feed-in 0.5s var(--ease-snap) both;
+}
+
+/* Hidden until GSAP reveals them; shown at once without JavaScript or with reduced motion. */
+.js .rv {
+  opacity: 0;
+  transform: translateY(40px);
+  filter: blur(6px);
+}
+
+/* Heading words rise out of these masks (components/motion.tsx). */
+.word-mask {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+}
+.word-in {
+  display: inline-block;
+  transform-origin: 0% 100%;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .js .rv {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}

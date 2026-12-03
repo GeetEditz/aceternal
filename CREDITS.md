@@ -17,6 +17,13 @@ UI code adapted from component collections (copied into `frontend/src/components
 | Sliding Underline Tabs, Next Dot Fill Button, Focus Input, Spotlight Indicator | `frontend/src/components/microkit/` | MicroKit UI, https://microkit.co (github.com/henriquegpb/microkit) | MIT |
 | Create New, Hold to Delete | `frontend/src/components/atomixui/` | atomix/ui, https://atomixui.mihircodes.in | No licence stated on the site; used at the project owner's request. Contact: mihirraj444@gmail.com |
 
+The website in `landing/`:
+
+| Component | Path | Source | Licence |
+|---|---|---|---|
+| Blaze (firelight effect) | `landing/components/canvasui/Blaze.tsx` | Canvas UI, https://canvasui.dev/docs/components/blaze (installed with `npx shadcn@latest add @canvas-ui/blaze-react`) | See canvasui.dev |
+| Geist and Geist Mono typefaces | `geist` npm package | Vercel, https://vercel.com/font | SIL OFL 1.1 |
+
 Local-only assets (git-ignored, not redistributed):
 
 | Asset | Where it goes | Source | Licence |
