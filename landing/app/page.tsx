@@ -109,7 +109,7 @@ export default function LandingPage() {
         style={{ mixBlendMode: "difference" }}
       />
 
-      <ChapterRail />
+      <ChapterRail fontFamily="var(--font-geist-sans)" monoFamily="var(--font-geist-mono)" />
 
       <main>
         {/* ---------- hero ---------- */}

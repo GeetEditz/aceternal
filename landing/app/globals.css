@@ -136,19 +136,6 @@
   }
 }
 
-/* One letter of a chapter title in the right-hand stack (components/chapter-rail.tsx). */
-.chapter-letter {
-  position: absolute;
-  top: 0;
-  left: 0;
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  white-space: pre;
-  color: #fff;
-  will-change: transform, opacity;
-}
-
 /* Screenshots stay grey until you look at them. */
 .shot img {
   filter: grayscale(1) contrast(1.05);
