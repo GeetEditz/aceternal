@@ -8,7 +8,6 @@ import office from "@/assets/office.jpg";
 import tasks from "@/assets/tasks.jpg";
 import tower from "@/assets/tower.jpg";
 import { Blaze } from "@/components/canvasui/Blaze";
-import { ChapterRail } from "@/components/chapter-rail";
 import { GitHubIcon } from "@/components/icons";
 import { LiveFeed } from "@/components/live-feed";
 import { Motion } from "@/components/motion";
@@ -109,11 +108,9 @@ export default function LandingPage() {
         style={{ mixBlendMode: "difference" }}
       />
 
-      <ChapterRail fontFamily="var(--font-geist-sans)" monoFamily="var(--font-geist-mono)" />
-
       <main>
         {/* ---------- hero ---------- */}
-        <section data-chapter="Aceternal" className="flex min-h-dvh flex-col justify-center px-4 pt-32 pb-18 sm:px-10">
+        <section className="flex min-h-dvh flex-col justify-center px-4 pt-32 pb-18 sm:px-10">
           <div className="mx-auto w-full max-w-[1400px]">
             <p className="inline-flex items-center gap-2.5 font-mono text-[13px] font-medium text-neutral-400">
               <span className="animate-blink size-2 rounded-full bg-white" />
@@ -187,7 +184,7 @@ export default function LandingPage() {
         </div>
 
         {/* ---------- staff ---------- */}
-        <section id="team" data-chapter="The team" className={`${SECTION} bg-white text-black`}>
+        <section id="team" className={`${SECTION} bg-white text-black`}>
           <div className="mx-auto max-w-[1400px]">
             <div className="rv grid items-end gap-x-16 gap-y-8 lg:grid-cols-[1.2fr_1fr]">
               <div>
@@ -226,7 +223,7 @@ export default function LandingPage() {
         </section>
 
         {/* ---------- how a mission runs ---------- */}
-        <section aria-labelledby="runs" data-chapter="Missions" className={`${SECTION} bg-white pt-0! text-black`}>
+        <section aria-labelledby="runs" className={`${SECTION} bg-white pt-0! text-black`}>
           <div className="mx-auto max-w-[1400px]">
             <h2 id="runs" className="rv label">
               How a mission runs
@@ -252,7 +249,7 @@ export default function LandingPage() {
         </section>
 
         {/* ---------- inside the office ---------- */}
-        <section id="office" data-chapter="The office" className={SECTION}>
+        <section id="office" className={SECTION}>
           <div className="mx-auto max-w-[1400px]">
             <div className="rv">
               <p className="label">Inside the office</p>
@@ -300,7 +297,7 @@ export default function LandingPage() {
         </section>
 
         {/* ---------- engines + safety ---------- */}
-        <section id="safety" data-chapter="Safety" className={`${SECTION} bg-white text-black`}>
+        <section id="safety" className={`${SECTION} bg-white text-black`}>
           <div className="mx-auto max-w-[1400px]">
             <div className="rv">
               <p className="label">Engines</p>
@@ -348,7 +345,7 @@ export default function LandingPage() {
         </section>
 
         {/* ---------- setup ---------- */}
-        <section id="setup" data-chapter="Setup" className={`${SECTION} bg-white pt-0! text-black`}>
+        <section id="setup" className={`${SECTION} bg-white pt-0! text-black`}>
           <div className="mx-auto max-w-[1400px]">
             <div className="rv">
               <p className="label">Setup</p>
@@ -388,7 +385,7 @@ export default function LandingPage() {
         </section>
 
         {/* ---------- closing ---------- */}
-        <section aria-label="Get Aceternal" data-chapter="Get started" className={`${SECTION} bg-white pt-0! text-black`}>
+        <section aria-label="Get Aceternal" className={`${SECTION} bg-white pt-0! text-black`}>
           <a
             href={REPO}
             className="rv group mx-auto block max-w-[1400px] rounded-[28px] border-4 border-black px-5 py-[clamp(36px,5vw,64px)] text-center text-[clamp(2.6rem,7.5vw,6.5rem)] leading-none font-black tracking-[-0.065em] transition-colors hover:bg-black hover:text-white"
