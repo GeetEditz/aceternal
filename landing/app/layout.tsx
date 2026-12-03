@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 
+import { SITE } from "@/lib/site";
+
 import { mono, sans } from "./fonts";
 
 import "./globals.css";
@@ -8,12 +10,16 @@ const description =
   "A multi-agent software team that works on your computer, shown as a live 3D office. Free and open source. Runs on Claude Code or local Ollama models.";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE),
+  alternates: { canonical: "/" },
   title: "Aceternal: hire a team of AI agents and watch them build",
   description,
   openGraph: {
     title: "Aceternal: hire a team of AI agents. Watch them build.",
     description,
     type: "website",
+    url: SITE,
+    siteName: "Aceternal",
   },
   twitter: { card: "summary_large_image" },
 };

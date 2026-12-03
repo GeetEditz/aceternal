@@ -202,8 +202,9 @@
   display: inline-block;
   overflow: hidden;
   vertical-align: top;
-  padding-bottom: 0.08em;
-  margin-bottom: -0.08em;
+  /* Room for glyphs that overhang their box under tight tracking; cancelled by the margins. */
+  padding: 0.06em 0.12em 0.12em;
+  margin: -0.06em -0.12em -0.12em;
 }
 .word-in {
   display: inline-block;

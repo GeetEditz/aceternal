@@ -18,7 +18,7 @@ Ace leads. The rest plan, build, test and review, and ask you before anything ri
 
 <br />
 
-[**Quick start**](#-quick-start) &nbsp;·&nbsp; [The team](#-meet-the-team) &nbsp;·&nbsp; [Features](#-inside-the-office) &nbsp;·&nbsp; [Engines](#-pick-an-engine) &nbsp;·&nbsp; [Safety](#-safety) &nbsp;·&nbsp; [Docs](#-documentation)
+[**🌐 aceternal.in**](https://www.aceternal.in) &nbsp;·&nbsp; [**Quick start**](#-quick-start) &nbsp;·&nbsp; [The team](#-meet-the-team) &nbsp;·&nbsp; [Features](#-inside-the-office) &nbsp;·&nbsp; [Engines](#-pick-an-engine) &nbsp;·&nbsp; [Safety](#-safety) &nbsp;·&nbsp; [Docs](#-documentation)
 
 <br />
 
@@ -404,7 +404,7 @@ AI team. The design is in [ACETERNAL_SPEC.md](ACETERNAL_SPEC.md).
 
 | Document | Start here when you need |
 | :-- | :-- |
-| [**Docs page**](landing/app/docs/page.tsx) | The full guide, also served at `/docs` on the website |
+| [**Website docs**](https://www.aceternal.in/docs/) | The full guide on the website ([source](landing/app/docs/page.tsx)) |
 | [**Build specification**](ACETERNAL_SPEC.md) | The full design, including what is planned |
 | [**Local model findings**](docs/results/ollama-findings.md) | Which Ollama models work, and what broke |
 | [**Safety policy**](backend/app/build/safety.py) | The exact safe and denied commands |
